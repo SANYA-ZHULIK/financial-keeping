@@ -15,6 +15,7 @@ import {
   computeMonthMetrics,
   formatMonthTitle,
   formatMonthNameOnly,
+  formatMonthPrep,
   shiftMonthKey,
   formatNumber,
   formatMoney,
@@ -55,6 +56,7 @@ const TAB_TITLES = {
 
 const SVG_CHECK = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
 const SVG_SEARCH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7.5"/><line x1="20" y1="20" x2="16.4" y2="16.4"/></svg>`;
+const SVG_CLEAR = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 
 function esc(str) {
   return String(str ?? '')
@@ -62,6 +64,109 @@ function esc(str) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+}
+
+function parseAmountValue(raw) {
+  const cleaned = String(raw ?? '')
+    .replace(/\s+/g, '')
+    .replace(',', '.')
+    .replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  const normalized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
+  const num = parseFloat(normalized);
+  if (!Number.isFinite(num)) return NaN;
+  return Math.round(num * 100) / 100;
+}
+
+function formatInputInitial(val) {
+  if (val === null || val === undefined || val === '' || Number(val) === 0) return '';
+  const rounded = Math.round(Number(val) * 100) / 100;
+  return String(rounded).replace('.', ',');
+}
+
+/**
+ * Precision BYN amount input with:
+ * - Zero placeholder/caret collision
+ * - Auto-select on focus so typing cleanly replaces old sum
+ * - Instant clear (×) button
+ * - Comma & dot decimal support on mobile keypads
+ */
+function renderAmountField({ id, value = '', placeholder = '0', compact = false, required = false }) {
+  const strVal = formatInputInitial(value);
+  return `
+    <div class="amount-wrap ${compact ? 'amount-wrap-compact' : ''} ${strVal ? 'has-value' : ''}">
+      <input
+        class="amount-field num"
+        id="${id}"
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+        placeholder="${esc(placeholder)}"
+        value="${esc(strVal)}"
+        data-amount-input="1"
+        ${required ? 'required' : ''}
+      />
+      <span class="amount-currency">${CURRENCY}</span>
+      <button type="button" class="amount-clear" data-clear-for="${id}" tabindex="-1" aria-label="Очистить">
+        ${SVG_CLEAR}
+      </button>
+    </div>
+  `;
+}
+
+function bindAmountInputs(root) {
+  root.querySelectorAll('[data-amount-input]').forEach((input) => {
+    const wrap = input.closest('.amount-wrap');
+
+    const syncHasValue = () => {
+      if (wrap) wrap.classList.toggle('has-value', input.value.trim().length > 0);
+    };
+
+    input.addEventListener('focus', () => {
+      if (input.value === '0' || input.value === '0,00') {
+        input.value = '';
+        syncHasValue();
+      } else if (input.value.length > 0) {
+        // Select all so the very first keystroke replaces the old sum cleanly
+        setTimeout(() => {
+          try {
+            input.setSelectionRange(0, input.value.length);
+          } catch (_) {
+            input.select();
+          }
+        }, 0);
+      }
+    });
+
+    input.addEventListener('input', () => {
+      // Allow digits, single comma/dot, max 2 decimals
+      let v = input.value.replace(/\./g, ',').replace(/[^0-9,]/g, '');
+      const commaIdx = v.indexOf(',');
+      if (commaIdx !== -1) {
+        const intPart = v.slice(0, commaIdx);
+        const decPart = v.slice(commaIdx + 1).replace(/,/g, '').slice(0, 2);
+        v = `${intPart},${decPart}`;
+      }
+      if (input.value !== v) {
+        input.value = v;
+      }
+      syncHasValue();
+    });
+
+    syncHasValue();
+  });
+
+  root.querySelectorAll('[data-clear-for]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = root.querySelector(`#${btn.dataset.clearFor}`);
+      if (!target) return;
+      target.value = '';
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      target.focus();
+    });
+  });
 }
 
 function showToast(message) {
@@ -104,8 +209,8 @@ function openSheet(title, htmlContent) {
   sheetTitle.textContent = title;
   sheetBody.innerHTML = htmlContent;
   sheetBody.scrollTop = 0;
+  bindAmountInputs(sheetBody);
 
-  // Reset any leftover drag inline transforms
   sheetContainer.classList.remove('is-dragging');
   sheetBackdrop.classList.remove('is-dragging');
   sheetContainer.style.transform = '';
@@ -116,7 +221,6 @@ function openSheet(title, htmlContent) {
     document.body.classList.add('sheet-open');
     document.body.style.overflow = 'hidden';
     sheetBackdrop.setAttribute('aria-hidden', 'false');
-    // Trigger CSS transition cleanly on next frame
     requestAnimationFrame(() => {
       sheetBackdrop.classList.add('is-open');
     });
@@ -126,13 +230,13 @@ function openSheet(title, htmlContent) {
 function updateSheetContent(title, htmlContent) {
   sheetTitle.textContent = title;
   sheetBody.innerHTML = htmlContent;
+  bindAmountInputs(sheetBody);
 }
 
 function closeSheet() {
   if (!isSheetOpen) return;
   isSheetOpen = false;
 
-  // Dismiss mobile keyboard if any input inside sheet was focused
   if (document.activeElement && sheetContainer.contains(document.activeElement)) {
     document.activeElement.blur();
   }
@@ -149,13 +253,10 @@ function closeSheet() {
 
   clearTimeout(sheetCloseTimer);
   sheetCloseTimer = setTimeout(() => {
-    if (!isSheetOpen) {
-      sheetBody.innerHTML = '';
-    }
+    if (!isSheetOpen) sheetBody.innerHTML = '';
   }, 330);
 }
 
-// Swipe-down gesture (works on handle, header, and top of scrollable body)
 (function initSheetSwipeGesture() {
   let startY = 0;
   let currentY = 0;
@@ -198,12 +299,9 @@ function closeSheet() {
     if (!dragging) return;
     currentY = clientY;
     const clampedDy = Math.max(0, currentY - startY);
-    if (clampedDy > 0 && event.cancelable) {
-      event.preventDefault();
-    }
+    if (clampedDy > 0 && event.cancelable) event.preventDefault();
     sheetContainer.style.transform = `translateY(${clampedDy}px)`;
-    const ratio = Math.max(0.15, 1 - clampedDy / 380);
-    sheetBackdrop.style.opacity = String(ratio);
+    sheetBackdrop.style.opacity = String(Math.max(0.15, 1 - clampedDy / 380));
   }
 
   function onEnd() {
@@ -213,7 +311,7 @@ function closeSheet() {
     }
     const dy = Math.max(0, currentY - startY);
     const elapsed = Math.max(1, performance.now() - startTime);
-    const velocity = dy / elapsed; // px per ms
+    const velocity = dy / elapsed;
 
     dragging = false;
     canDragFromBody = false;
@@ -221,7 +319,6 @@ function closeSheet() {
     if (dy > 95 || (dy > 32 && velocity > 0.45)) {
       closeSheet();
     } else {
-      // Spring smoothly back to open state
       sheetContainer.classList.remove('is-dragging');
       sheetBackdrop.classList.remove('is-dragging');
       sheetContainer.style.transform = '';
@@ -229,14 +326,13 @@ function closeSheet() {
     }
   }
 
-  // Touch events for mobile Safari / Chrome
   sheetDragZone.addEventListener('touchstart', (e) => {
     if (e.target.closest('button')) return;
     onStart(e.touches[0].clientY, true);
   }, { passive: true });
 
   sheetBody.addEventListener('touchstart', (e) => {
-    if (e.target.closest('input, select, textarea')) return;
+    if (e.target.closest('input, select, textarea, .savings-slider')) return;
     onStart(e.touches[0].clientY, false);
   }, { passive: true });
 
@@ -247,18 +343,17 @@ function closeSheet() {
   sheetContainer.addEventListener('touchend', onEnd, { passive: true });
   sheetContainer.addEventListener('touchcancel', onEnd, { passive: true });
 
-  // Mouse drag support on drag handle/header for desktop testing
   sheetDragZone.addEventListener('mousedown', (e) => {
     if (e.target.closest('button')) return;
     onStart(e.clientY, true);
-    const handleMouseMove = (ev) => onMove(ev.clientY, ev);
-    const handleMouseUp = () => {
+    const onMouseMove = (ev) => onMove(ev.clientY, ev);
+    const onMouseUp = () => {
       onEnd();
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
     };
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
   });
 })();
 
@@ -296,7 +391,7 @@ function render(animate = false) {
 }
 
 // =========================================================================
-// TAB 1: OVERVIEW
+// TAB 1: OVERVIEW (Clean, zero redundancy, BYN everywhere)
 // =========================================================================
 function renderOverviewTab(m) {
   const isOverToday = m.mode === 'current' && m.safeTodayLeft < 0;
@@ -308,12 +403,12 @@ function renderOverviewTab(m) {
       : 'Остаток за месяц';
 
   const heroSub = m.mode === 'current'
-    ? `Норма ${formatMoney(Math.max(0, m.dailyAllowance))}/день · сегодня −${formatMoney(m.spentToday)}`
-    : `Свободный бюджет: ${formatMoney(m.flexibleBudget)}`;
+    ? `Норма ${formatMoney(Math.max(0, m.dailyAllowance))}/день · осталось ${m.daysRemaining} дн.`
+    : `Свободный бюджет на месяц: ${formatMoney(m.flexibleBudget)}`;
 
   const demoBar = state.isDemo ? `
     <div class="demo-bar">
-      <span>Демо-данные в BYN</span>
+      <span>Демо-данные в ${CURRENCY}</span>
       <button class="btn btn-primary btn-inline" data-action="start-clean">Начать с нуля</button>
     </div>
   ` : '';
@@ -344,6 +439,7 @@ function renderOverviewTab(m) {
   ` : '';
 
   const recentTxs = m.monthTxs.slice(0, 5);
+  const monthPrep = formatMonthPrep(m.monthKey);
 
   return `
     ${demoBar}
@@ -360,15 +456,11 @@ function renderOverviewTab(m) {
 
       <div class="hero-stats">
         <button class="stat-cell-btn" data-action="sync-balance" title="Сверить реальный баланс">
-          <div class="stat-label">Баланс сейчас</div>
+          <div class="stat-label">Баланс</div>
           <div class="stat-val num">${formatMoney(m.currentBalance)}</div>
         </button>
-        <div>
-          <div class="stat-label">Остаток мес.</div>
-          <div class="stat-val num">${formatMoney(m.flexibleRemaining)}</div>
-        </div>
-        <div>
-          <div class="stat-label">Потрачено</div>
+        <div style="padding: 6px 0;">
+          <div class="stat-label">Потрачено в ${monthPrep}</div>
           <div class="stat-val num">${formatMoney(m.actualExpense)}</div>
         </div>
       </div>
@@ -380,16 +472,29 @@ function renderOverviewTab(m) {
     </div>
 
     <section class="surface surface-tight">
-      <div class="section-header" style="margin-bottom:8px;">
-        <h2 class="section-title">Копилка за месяц</h2>
-        <button class="text-action" data-action="quick-tx" data-type="saving">Отложить</button>
+      <div class="section-header" style="margin-bottom:10px;">
+        <h2 class="section-title">Копилка</h2>
+        <button class="sync-link" data-action="open-savings-plan">
+          ${m.savingsTarget > 0 ? `План ${formatMoney(m.savingsTarget)}/мес` : 'Задать план'}
+        </button>
       </div>
-      <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px;">
-        <span class="num" style="font-size:16px; font-weight:600;">${formatMoney(m.actualSaved)} <span style="font-size:13px; font-weight:400; color:var(--text-secondary);">из ${formatMoney(m.savingsTarget)}</span></span>
-        <span class="num" style="font-size:13px; color:var(--text-secondary);">${m.actualSavingsProgress}%</span>
+
+      <div class="stash-total num">
+        ${formatNumber(m.totalSavingsStash)}<span class="unit">${CURRENCY}</span>
       </div>
+
+      <div class="stash-meta">
+        <span>В ${monthPrep}: <strong style="color:var(--text-primary); font-weight:600;" class="num">${formatMoney(m.actualSaved)}</strong>${m.savingsTarget > 0 ? ` из ${formatMoney(m.savingsTarget)}` : ''}</span>
+        <span class="num">${m.actualSavingsProgress}%</span>
+      </div>
+
       <div class="progress-line">
         <div class="progress-line-fill" style="width:${Math.min(100, m.actualSavingsProgress)}%; background:var(--amber);"></div>
+      </div>
+
+      <div class="stash-actions">
+        <button class="subtle-btn" data-action="quick-tx" data-type="saving">+ Отложить</button>
+        <button class="subtle-btn" data-action="edit-stash">Уже отложено</button>
       </div>
     </section>
 
@@ -424,10 +529,10 @@ function renderPlanTab(m) {
         <div class="metric-value num">${formatNumber(m.plannedIncome)}<span class="unit">${CURRENCY}</span></div>
         <div class="metric-sub">Факт: ${formatMoney(m.actualIncome)}</div>
       </div>
-      <div class="metric-card" data-action="edit-month-core">
-        <div class="metric-label">В копилку (${m.plannedSavingsRate}%)</div>
+      <div class="metric-card" data-action="open-savings-plan">
+        <div class="metric-label">Отложить (${m.plannedSavingsRate}%)</div>
         <div class="metric-value num">${formatNumber(m.savingsTarget)}<span class="unit">${CURRENCY}</span></div>
-        <div class="metric-sub">Откладываем сразу</div>
+        <div class="metric-sub">План с зарплаты</div>
       </div>
     </div>
 
@@ -437,7 +542,7 @@ function renderPlanTab(m) {
           <div class="section-title" style="margin-bottom:3px;">Свободно на жизнь</div>
           <div style="font-size:12.5px; color:var(--text-secondary);">≈ ${formatMoney(m.flexibleBudget / m.totalDays)} в день</div>
         </div>
-        <div class="num" style="font-size:21px; font-weight:700;">${formatMoney(m.flexibleBudget)}</div>
+        <div class="num" style="font-size:20px; font-weight:700;">${formatMoney(m.flexibleBudget)}</div>
       </div>
       <div class="action-pair">
         <button class="pill-btn" style="height:38px; font-size:12.5px;" data-action="apply-preset" data-mode="503020">План 50/30/20</button>
@@ -562,15 +667,15 @@ function renderAnalyticsTab(m) {
       <div class="ratio-stats">
         <div>
           <div class="stat-label">Доходы</div>
-          <div class="stat-val num">${formatMoney(m.incomeBase)}</div>
+          <div class="stat-val num" style="font-size:14.5px;">${formatMoney(m.incomeBase)}</div>
         </div>
         <div>
           <div class="stat-label">Все расходы</div>
-          <div class="stat-val num">${formatMoney(totalOut)}</div>
+          <div class="stat-val num" style="font-size:14.5px;">${formatMoney(totalOut)}</div>
         </div>
         <div>
           <div class="stat-label">Копилка</div>
-          <div class="stat-val num">${formatMoney(savedVal)}</div>
+          <div class="stat-val num" style="font-size:14.5px;">${formatMoney(savedVal)}</div>
         </div>
       </div>
     </section>
@@ -740,7 +845,205 @@ function renderTxRow(tx) {
 // SHEETS
 // =========================================================================
 
-// Instant Balance Sync Sheet ("Сверить / Обновить баланс")
+// 1. Dedicated UX-Canonical Savings Plan Sheet ("План копилки на месяц")
+function openSavingsPlanSheet() {
+  const plan = ensureMonthPlan(state, currentMonthKey);
+  const metrics = computeMonthMetrics(state, currentMonthKey);
+  const salaryBase = plan.plannedIncome > 0 ? plan.plannedIncome : metrics.incomeBase;
+  const maxSlider = Math.max(2000, Math.round((salaryBase > 0 ? salaryBase * 0.6 : 2000) / 10) * 10);
+  const initialSave = plan.savingsTarget || 0;
+
+  openSheet('План копилки на месяц', `
+    <form id="savings-plan-form" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="field">
+        <label class="field-label">Зарплата / доход за месяц</label>
+        ${renderAmountField({ id: 'sp-income', value: salaryBase, placeholder: '0', compact: true })}
+      </div>
+
+      <div class="field">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label class="field-label">Хочу отложить в месяц</label>
+          <span class="num" id="sp-pct-label" style="font-size:12.5px; font-weight:600; color:var(--amber);">
+            ${salaryBase > 0 ? `${Math.round((initialSave / salaryBase) * 100)}% от дохода` : ''}
+          </span>
+        </div>
+        ${renderAmountField({ id: 'sp-amount', value: initialSave, placeholder: '0' })}
+      </div>
+
+      <div class="slider-wrap">
+        <input
+          type="range"
+          id="sp-slider"
+          class="savings-slider"
+          min="0"
+          max="${maxSlider}"
+          step="10"
+          value="${Math.min(maxSlider, initialSave)}"
+        />
+        <div class="chip-row">
+          <button type="button" class="chip" data-sp-pct="10">10%</button>
+          <button type="button" class="chip" data-sp-pct="15">15%</button>
+          <button type="button" class="chip" data-sp-pct="20">20%</button>
+          <button type="button" class="chip" data-sp-pct="25">25%</button>
+          <button type="button" class="chip" data-sp-pct="30">30%</button>
+        </div>
+      </div>
+
+      <div class="plan-impact-grid">
+        <div class="impact-box">
+          <div class="impact-label">Накопится за год</div>
+          <div class="impact-val num" id="sp-yearly">${formatMoney(initialSave * 12)}</div>
+        </div>
+        <div class="impact-box">
+          <div class="impact-label">Дневной лимит</div>
+          <div class="impact-val num" id="sp-daily">${formatMoney(Math.max(0, (salaryBase - initialSave - metrics.totalFixedBills) / metrics.totalDays))}</div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" type="submit">Сохранить план</button>
+    </form>
+  `);
+
+  const incInput = document.getElementById('sp-income');
+  const amtInput = document.getElementById('sp-amount');
+  const slider = document.getElementById('sp-slider');
+  const pctLabel = document.getElementById('sp-pct-label');
+  const yearlyEl = document.getElementById('sp-yearly');
+  const dailyEl = document.getElementById('sp-daily');
+
+  function updateDerived(syncSlider = true) {
+    const inc = Math.max(0, parseAmountValue(incInput.value) || 0);
+    const save = Math.max(0, parseAmountValue(amtInput.value) || 0);
+    const newMax = Math.max(1000, Math.round((inc > 0 ? inc * 0.65 : 2000) / 10) * 10, Math.ceil(save / 10) * 10);
+    slider.max = String(newMax);
+    if (syncSlider) slider.value = String(Math.min(newMax, save));
+
+    const pct = inc > 0 ? Math.round((save / inc) * 100) : 0;
+    pctLabel.textContent = inc > 0 ? `${pct}% от дохода` : '';
+    yearlyEl.textContent = formatMoney(save * 12);
+    const flex = Math.max(0, inc - save - metrics.totalFixedBills);
+    dailyEl.textContent = `${formatMoney(flex / metrics.totalDays)}/день`;
+
+    sheetBody.querySelectorAll('[data-sp-pct]').forEach((chip) => {
+      chip.classList.toggle('active', inc > 0 && Math.abs(pct - Number(chip.dataset.spPct)) <= 1);
+    });
+  }
+
+  incInput.addEventListener('input', () => updateDerived(true));
+  amtInput.addEventListener('input', () => updateDerived(true));
+
+  slider.addEventListener('input', () => {
+    const v = Number(slider.value) || 0;
+    amtInput.value = v > 0 ? String(v) : '';
+    amtInput.closest('.amount-wrap')?.classList.toggle('has-value', v > 0);
+    updateDerived(false);
+  });
+
+  sheetBody.querySelectorAll('[data-sp-pct]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const inc = Math.max(0, parseAmountValue(incInput.value) || 0);
+      if (inc <= 0) {
+        showToast('Сначала введите доход за месяц');
+        incInput.focus();
+        return;
+      }
+      const pct = Number(btn.dataset.spPct);
+      const val = Math.round((inc * pct / 100) / 10) * 10;
+      amtInput.value = val > 0 ? String(val) : '';
+      amtInput.closest('.amount-wrap')?.classList.toggle('has-value', val > 0);
+      updateDerived(true);
+    });
+  });
+
+  updateDerived(true);
+
+  document.getElementById('savings-plan-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inc = Math.max(0, parseAmountValue(incInput.value) || 0);
+    const save = Math.max(0, parseAmountValue(amtInput.value) || 0);
+    if (inc > 0) plan.plannedIncome = inc;
+    plan.savingsTarget = save;
+    state.isDemo = false;
+    closeSheet();
+    showToast(`План копилки: ${formatMoney(save)}/мес`);
+    persistAndRender();
+  });
+}
+
+// 2. Stable Already-Saved Stash Sheet ("Уже отложено в копилку")
+function openStashSheet() {
+  const metrics = computeMonthMetrics(state, currentMonthKey);
+  const allTimeSavedTxs = Math.round((metrics.totalSavingsStash - (Number(state.stashSaved) || 0)) * 100) / 100;
+  let mode = 'add'; // 'add' | 'set'
+
+  function buildHtml() {
+    return `
+      <div class="segmented" style="grid-template-columns:1fr 1fr;">
+        <button type="button" class="seg-btn ${mode === 'add' ? 'active' : ''}" data-stash-mode="add">Добавить сумму</button>
+        <button type="button" class="seg-btn ${mode === 'set' ? 'active' : ''}" data-stash-mode="set">Указать всего</button>
+      </div>
+
+      <form id="stash-form" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="balance-diff-box">
+          <span>Сейчас всего в копилке</span>
+          <strong class="num">${formatMoney(metrics.totalSavingsStash)}</strong>
+        </div>
+
+        <div class="field">
+          <label class="field-label">
+            ${mode === 'add' ? 'Сколько уже стабильно отложено (добавить)' : 'Итоговая сумма в копилке сейчас'}
+          </label>
+          ${renderAmountField({
+            id: 'stash-amount',
+            value: mode === 'set' ? metrics.totalSavingsStash : '',
+            placeholder: '0',
+            required: true
+          })}
+          <span style="font-size:12px; color:var(--text-muted); line-height:1.4;">
+            Не списывается из бюджета текущего месяца — учитывает деньги, которые уже лежат в копилке.
+          </span>
+        </div>
+
+        <button class="btn btn-primary" type="submit">
+          ${mode === 'add' ? 'Добавить в копилку' : 'Сохранить сумму'}
+        </button>
+      </form>
+    `;
+  }
+
+  function bindEvents() {
+    sheetBody.querySelectorAll('[data-stash-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        mode = btn.dataset.stashMode;
+        updateSheetContent('Уже отложено', buildHtml());
+        bindEvents();
+      });
+    });
+
+    document.getElementById('stash-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = parseAmountValue(document.getElementById('stash-amount').value);
+      if (Number.isNaN(val) || val < 0) return;
+
+      if (mode === 'add') {
+        if (val <= 0) return;
+        state.stashSaved = Math.round(((Number(state.stashSaved) || 0) + val) * 100) / 100;
+        showToast(`В копилку добавлено ${formatMoney(val)}`);
+      } else {
+        state.stashSaved = Math.round((val - allTimeSavedTxs) * 100) / 100;
+        showToast(`Копилка обновлена: ${formatMoney(val)}`);
+      }
+      state.isDemo = false;
+      closeSheet();
+      persistAndRender();
+    });
+  }
+
+  openSheet('Уже отложено', buildHtml());
+  bindEvents();
+}
+
+// 3. Instant Balance Sync Sheet ("Обновить баланс")
 function openSyncBalanceSheet() {
   const metrics = computeMonthMetrics(state, currentMonthKey);
   const currentBal = metrics.currentBalance;
@@ -755,16 +1058,8 @@ function openSyncBalanceSheet() {
       </div>
 
       <div class="field">
-        <label class="field-label">Сколько денег реально есть сейчас (${CURRENCY})</label>
-        <input
-          class="input amount-input num"
-          id="sync-new-balance"
-          type="number"
-          inputmode="decimal"
-          step="0.01"
-          placeholder="${currentBal.toFixed(2).replace(/\.00$/, '')}"
-          required
-        />
+        <label class="field-label">Сколько денег реально есть сейчас</label>
+        ${renderAmountField({ id: 'sync-new-balance', value: '', placeholder: '0', required: true })}
       </div>
 
       <div class="balance-diff-box" id="sync-preview-box">
@@ -773,7 +1068,7 @@ function openSyncBalanceSheet() {
       </div>
 
       <div class="field" id="sync-cat-wrap" style="display:none;">
-        <label class="field-label">Куда отнести неучтённый расход</label>
+        <label class="field-label">Категория неучтённого расхода</label>
         <div class="chip-row" id="sync-cat-row">
           ${expenseCats.map((c) => `
             <button type="button" class="chip ${c.id === pickedCatId ? 'active' : ''}" data-sync-cat="${c.id}">
@@ -783,7 +1078,7 @@ function openSyncBalanceSheet() {
         </div>
       </div>
 
-      <button class="btn btn-primary" type="submit" id="sync-submit-btn">Обновить баланс</button>
+      <button class="btn btn-primary" type="submit">Обновить баланс</button>
     </form>
   `);
 
@@ -807,7 +1102,8 @@ function openSyncBalanceSheet() {
       catWrap.style.display = 'none';
       return;
     }
-    const target = Math.round((Number(raw) || 0) * 100) / 100;
+    const target = parseAmountValue(raw);
+    if (Number.isNaN(target)) return;
     const diff = Math.round((target - currentBal) * 100) / 100;
 
     if (Math.abs(diff) < 0.01) {
@@ -829,12 +1125,10 @@ function openSyncBalanceSheet() {
 
   document.getElementById('sync-balance-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const raw = inputEl.value.trim();
-    if (raw === '') return;
+    const target = parseAmountValue(inputEl.value);
+    if (Number.isNaN(target)) return;
 
-    const target = Math.round((Number(raw) || 0) * 100) / 100;
     const diff = Math.round((target - currentBal) * 100) / 100;
-
     if (Math.abs(diff) < 0.01) {
       closeSheet();
       showToast('Баланс уже актуален');
@@ -874,13 +1168,13 @@ function openSyncBalanceSheet() {
   });
 }
 
-// Add / Edit Transaction Sheet
+// 4. Add / Edit Transaction Sheet
 function openTxSheet({ type = 'expense', tx = null } = {}) {
   const isEdit = Boolean(tx);
   let activeType = tx ? tx.type : type;
   let selectedCatId = tx ? tx.categoryId : null;
   let selectedGoalId = tx?.goalId || (state.goals[0]?.id || '');
-  let draftAmount = tx ? String(tx.amount) : '';
+  let draftAmount = tx ? tx.amount : '';
   let draftNote = tx?.note || '';
   let draftDate = tx?.date || (
     currentMonthKey === getMonthKey(new Date())
@@ -928,8 +1222,8 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
 
       <form id="tx-form" style="display:flex; flex-direction:column; gap:14px;">
         <div class="field">
-          <label class="field-label">Сумма (${CURRENCY})</label>
-          <input class="input amount-input num" id="tx-amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0" value="${esc(draftAmount)}" required />
+          <label class="field-label">Сумма</label>
+          ${renderAmountField({ id: 'tx-amount', value: draftAmount, placeholder: '0', required: true })}
         </div>
 
         ${catOrGoalBlock}
@@ -954,7 +1248,8 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
   function bindFormEvents() {
     sheetBody.querySelectorAll('[data-pick-type]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        draftAmount = document.getElementById('tx-amount')?.value || '';
+        const parsed = parseAmountValue(document.getElementById('tx-amount')?.value);
+        draftAmount = Number.isNaN(parsed) ? '' : parsed;
         draftNote = document.getElementById('tx-note')?.value || '';
         draftDate = document.getElementById('tx-date')?.value || draftDate;
         activeType = btn.dataset.pickType;
@@ -973,12 +1268,12 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
 
     document.getElementById('tx-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const amount = Math.round((Number(document.getElementById('tx-amount').value) || 0) * 100) / 100;
+      const amount = parseAmountValue(document.getElementById('tx-amount').value);
       const date = document.getElementById('tx-date').value;
       const note = document.getElementById('tx-note').value.trim();
       const goalEl = document.getElementById('tx-goal');
       const goalId = activeType === 'saving' && goalEl ? goalEl.value : undefined;
-      if (!amount || amount <= 0) return;
+      if (Number.isNaN(amount) || amount <= 0) return;
 
       if (isEdit) {
         if (tx.type === 'saving' && tx.goalId) {
@@ -1037,20 +1332,22 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
   bindFormEvents();
 }
 
+// 5. Monthly Income & Savings Target
 function openMonthCoreSheet() {
   const plan = ensureMonthPlan(state, currentMonthKey);
 
   openSheet(formatMonthTitle(currentMonthKey), `
     <form id="core-plan-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="field">
-        <label class="field-label">Плановый доход (${CURRENCY})</label>
-        <input class="input amount-input num" id="plan-income" type="number" inputmode="decimal" step="0.01" min="0" value="${plan.plannedIncome || ''}" placeholder="3000" required />
+        <label class="field-label">Плановый доход за месяц</label>
+        ${renderAmountField({ id: 'plan-income', value: plan.plannedIncome, placeholder: '0', required: true })}
       </div>
       <div class="field">
-        <label class="field-label">Цель в копилку (${CURRENCY})</label>
-        <input class="input num" id="plan-savings" type="number" inputmode="decimal" step="0.01" min="0" value="${plan.savingsTarget || ''}" placeholder="600" />
+        <label class="field-label">Отложить в копилку с дохода</label>
+        ${renderAmountField({ id: 'plan-savings', value: plan.savingsTarget, placeholder: '0', compact: true })}
         <div class="chip-row" style="margin-top:4px;">
           <button type="button" class="chip" data-save-pct="10">10%</button>
+          <button type="button" class="chip" data-save-pct="15">15%</button>
           <button type="button" class="chip" data-save-pct="20">20%</button>
           <button type="button" class="chip" data-save-pct="30">30%</button>
         </div>
@@ -1061,16 +1358,19 @@ function openMonthCoreSheet() {
 
   sheetBody.querySelectorAll('[data-save-pct]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const inc = Number(document.getElementById('plan-income').value) || 0;
+      const inc = Math.max(0, parseAmountValue(document.getElementById('plan-income').value) || 0);
       const pct = Number(btn.dataset.savePct);
-      document.getElementById('plan-savings').value = Math.round((inc * pct / 100) / 10) * 10;
+      const targetEl = document.getElementById('plan-savings');
+      const val = Math.round((inc * pct / 100) / 10) * 10;
+      targetEl.value = val > 0 ? String(val) : '';
+      targetEl.dispatchEvent(new Event('input', { bubbles: true }));
     });
   });
 
   document.getElementById('core-plan-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    plan.plannedIncome = Math.max(0, Number(document.getElementById('plan-income').value) || 0);
-    plan.savingsTarget = Math.max(0, Number(document.getElementById('plan-savings').value) || 0);
+    plan.plannedIncome = Math.max(0, parseAmountValue(document.getElementById('plan-income').value) || 0);
+    plan.savingsTarget = Math.max(0, parseAmountValue(document.getElementById('plan-savings').value) || 0);
     state.isDemo = false;
     closeSheet();
     showToast('План обновлён');
@@ -1078,6 +1378,7 @@ function openMonthCoreSheet() {
   });
 }
 
+// 6. Fixed Bill Sheet
 function openBillSheet(bill = null) {
   const plan = ensureMonthPlan(state, currentMonthKey);
   const isEdit = Boolean(bill);
@@ -1090,12 +1391,12 @@ function openBillSheet(bill = null) {
       </div>
       <div class="btn-row">
         <div class="field">
-          <label class="field-label">Сумма (${CURRENCY})</label>
-          <input class="input num" id="bill-amount" type="number" inputmode="decimal" step="0.01" min="0.01" value="${bill?.amount || ''}" required />
+          <label class="field-label">Сумма</label>
+          ${renderAmountField({ id: 'bill-amount', value: bill?.amount || '', placeholder: '0', compact: true, required: true })}
         </div>
         <div class="field">
           <label class="field-label">День оплаты</label>
-          <input class="input num" id="bill-day" type="number" inputmode="numeric" min="1" max="31" value="${bill?.day || 10}" required />
+          <input class="input num" id="bill-day" type="text" inputmode="numeric" value="${bill?.day || 10}" required />
         </div>
       </div>
       <button class="btn btn-primary" type="submit">${isEdit ? 'Сохранить' : 'Добавить'}</button>
@@ -1106,9 +1407,9 @@ function openBillSheet(bill = null) {
   document.getElementById('bill-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const name = document.getElementById('bill-name').value.trim();
-    const amount = Number(document.getElementById('bill-amount').value);
-    const day = Math.max(1, Math.min(31, Number(document.getElementById('bill-day').value) || 1));
-    if (!name || !amount) return;
+    const amount = parseAmountValue(document.getElementById('bill-amount').value);
+    const day = Math.max(1, Math.min(31, parseInt(document.getElementById('bill-day').value, 10) || 1));
+    if (!name || Number.isNaN(amount) || amount <= 0) return;
 
     if (isEdit) {
       bill.name = name;
@@ -1135,6 +1436,7 @@ function openBillSheet(bill = null) {
   }
 }
 
+// 7. Category Limit Sheet
 function openCategoryLimitSheet(catId) {
   const cat = getCategoryById(catId);
   const plan = ensureMonthPlan(state, currentMonthKey);
@@ -1143,9 +1445,9 @@ function openCategoryLimitSheet(catId) {
   openSheet(`Лимит — ${cat.name}`, `
     <form id="cat-limit-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="field">
-        <label class="field-label">Лимит на месяц (${CURRENCY})</label>
-        <input class="input amount-input num" id="cat-limit-val" type="number" inputmode="decimal" step="0.01" min="0" value="${currentLimit}" placeholder="0" />
-        <span style="font-size:12px; color:var(--text-muted);">Укажите 0, чтобы убрать лимит.</span>
+        <label class="field-label">Лимит на месяц</label>
+        ${renderAmountField({ id: 'cat-limit-val', value: currentLimit, placeholder: '0' })}
+        <span style="font-size:12px; color:var(--text-muted);">Оставьте пустым, чтобы убрать лимит.</span>
       </div>
       <button class="btn btn-primary" type="submit">Сохранить</button>
     </form>
@@ -1153,7 +1455,7 @@ function openCategoryLimitSheet(catId) {
 
   document.getElementById('cat-limit-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const val = Math.max(0, Number(document.getElementById('cat-limit-val').value) || 0);
+    const val = Math.max(0, parseAmountValue(document.getElementById('cat-limit-val').value) || 0);
     plan.categoryLimits[catId] = val;
     closeSheet();
     showToast('Лимит сохранён');
@@ -1161,6 +1463,7 @@ function openCategoryLimitSheet(catId) {
   });
 }
 
+// 8. Savings Goal Sheet
 function openGoalSheet(goal = null) {
   const isEdit = Boolean(goal);
 
@@ -1172,12 +1475,12 @@ function openGoalSheet(goal = null) {
       </div>
       <div class="btn-row">
         <div class="field">
-          <label class="field-label">Цель (${CURRENCY})</label>
-          <input class="input num" id="goal-target" type="number" inputmode="decimal" step="0.01" min="1" value="${goal?.target || ''}" required />
+          <label class="field-label">Цель</label>
+          ${renderAmountField({ id: 'goal-target', value: goal?.target || '', placeholder: '0', compact: true, required: true })}
         </div>
         <div class="field">
-          <label class="field-label">Отложено (${CURRENCY})</label>
-          <input class="input num" id="goal-saved" type="number" inputmode="decimal" step="0.01" min="0" value="${goal?.saved ?? 0}" />
+          <label class="field-label">Отложено</label>
+          ${renderAmountField({ id: 'goal-saved', value: goal?.saved ?? '', placeholder: '0', compact: true })}
         </div>
       </div>
       <button class="btn btn-primary" type="submit">${isEdit ? 'Сохранить' : 'Создать цель'}</button>
@@ -1188,9 +1491,9 @@ function openGoalSheet(goal = null) {
   document.getElementById('goal-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const name = document.getElementById('goal-name').value.trim();
-    const target = Number(document.getElementById('goal-target').value);
-    const saved = Math.max(0, Number(document.getElementById('goal-saved').value) || 0);
-    if (!name || !target) return;
+    const target = parseAmountValue(document.getElementById('goal-target').value);
+    const saved = Math.max(0, parseAmountValue(document.getElementById('goal-saved').value) || 0);
+    if (!name || Number.isNaN(target) || target <= 0) return;
 
     if (isEdit) {
       goal.name = name;
@@ -1216,6 +1519,7 @@ function openGoalSheet(goal = null) {
   }
 }
 
+// 9. Settings Sheet
 function openSettingsSheet() {
   let armedWipe = false;
 
@@ -1241,7 +1545,7 @@ function openSettingsSheet() {
       <div class="field">
         <label class="field-label">Управление данными</label>
         <div class="btn-row">
-          <button type="button" class="btn btn-secondary" id="btn-load-demo">Демо (BYN)</button>
+          <button type="button" class="btn btn-secondary" id="btn-load-demo">Демо (${CURRENCY})</button>
           <button type="button" class="btn btn-danger" id="btn-wipe-all">${armedWipe ? 'Точно удалить?' : 'Очистить всё'}</button>
         </div>
       </div>
@@ -1271,7 +1575,7 @@ function openSettingsSheet() {
       state = createDemoState();
       currentMonthKey = getMonthKey(new Date());
       closeSheet();
-      showToast('Загружен пример в BYN');
+      showToast(`Загружен пример в ${CURRENCY}`);
       persistAndRender();
     });
 
@@ -1359,6 +1663,10 @@ mainEl.addEventListener('click', (e) => {
 
   if (action === 'sync-balance') {
     openSyncBalanceSheet();
+  } else if (action === 'open-savings-plan') {
+    openSavingsPlanSheet();
+  } else if (action === 'edit-stash') {
+    openStashSheet();
   } else if (action === 'quick-tx') {
     openTxSheet({ type: target.dataset.type || 'expense' });
   } else if (action === 'goto-tab') {
@@ -1368,9 +1676,9 @@ mainEl.addEventListener('click', (e) => {
   } else if (action === 'start-clean') {
     state = createEmptyState();
     currentMonthKey = getMonthKey(new Date());
-    activeTab = 'plan';
+    activeTab = 'overview';
     persistAndRender();
-    openMonthCoreSheet();
+    openSavingsPlanSheet();
   } else if (action === 'edit-tx') {
     const tx = state.transactions.find((t) => t.id === target.dataset.id);
     if (tx) openTxSheet({ tx });
@@ -1396,7 +1704,7 @@ mainEl.addEventListener('click', (e) => {
     const plan = ensureMonthPlan(state, currentMonthKey);
     if (!plan.plannedIncome || plan.plannedIncome <= 0) {
       showToast('Сначала укажите доход');
-      openMonthCoreSheet();
+      openSavingsPlanSheet();
       return;
     }
     const fixedTotal = plan.fixedBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);

@@ -201,9 +201,14 @@ button, input, select {
   gap: 14px;
 }
 
-.app-main.view-anim {
-  animation: viewEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+.app-main.view-anim > * {
+  animation: surfaceEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
+
+.app-main.view-anim > *:nth-child(2) { animation-delay: 28ms; }
+.app-main.view-anim > *:nth-child(3) { animation-delay: 56ms; }
+.app-main.view-anim > *:nth-child(4) { animation-delay: 84ms; }
+.app-main.view-anim > *:nth-child(5) { animation-delay: 112ms; }
 
 /* =========================================================================
    MINIMALIST SURFACES (No nested cards, crisp hairline dividers)
@@ -277,8 +282,8 @@ button, input, select {
 
 .hero-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid var(--divider);
@@ -287,28 +292,79 @@ button, input, select {
 .stat-cell-btn {
   border: none;
   background: transparent;
-  padding: 4px 6px;
-  margin: -4px -6px;
-  border-radius: 10px;
+  padding: 6px 8px;
+  margin: -6px -8px;
+  border-radius: 12px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.16s ease, transform 0.14s ease;
 }
 
 .stat-cell-btn:active {
   background: var(--bg-surface-2);
+  transform: scale(0.98);
 }
 
 .stat-label {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted);
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 
 .stat-val {
-  font-size: 14.5px;
+  font-size: 16.5px;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+/* Savings Stash Card */
+.stash-total {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.stash-total .unit {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  margin-left: 4px;
+}
+
+.stash-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin: 10px 0 8px;
+}
+
+.stash-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--divider);
+}
+
+.subtle-btn {
+  height: 36px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 0.13s ease, opacity 0.15s ease;
+}
+
+.subtle-btn:active {
+  transform: scale(0.96);
+  opacity: 0.85;
 }
 
 .sync-link {
@@ -442,7 +498,7 @@ button, input, select {
   height: 100%;
   border-radius: 99px;
   background: var(--text-primary);
-  transition: width 0.35s ease;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .progress-line-fill.warn { background: var(--amber); }
@@ -496,11 +552,13 @@ button, input, select {
   cursor: pointer;
   flex-shrink: 0;
   color: var(--bg-app);
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bill-box.paid {
   background: var(--text-primary);
   border-color: var(--text-primary);
+  animation: checkPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 2-Column Metric Grid (Plan tab) */
@@ -595,7 +653,17 @@ button, input, select {
 .ring-layout {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
+}
+
+@media (max-width: 365px) {
+  .ring-layout {
+    gap: 12px;
+  }
+  .ring-box {
+    width: 122px;
+    height: 122px;
+  }
 }
 
 .ring-box {
@@ -1004,16 +1072,175 @@ body.sheet-open .floating-dock {
   background: var(--bg-input);
   font-size: 15px;
   outline: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
-.input:focus, .select:focus { border-color: var(--border-strong); }
+.input:focus, .select:focus {
+  border-color: var(--border-strong);
+}
 
-.amount-input {
-  font-size: 32px;
+.input::placeholder {
+  color: var(--text-muted);
+  transition: opacity 0.12s ease;
+}
+
+.input:focus::placeholder {
+  opacity: 0;
+}
+
+/* Precision Amount Input Wrapper (Fixes cursor-in-middle bug cleanly) */
+.amount-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  padding: 4px 12px 4px 16px;
+  transition: border-color 0.16s ease;
+}
+
+.amount-wrap:focus-within {
+  border-color: var(--border-strong);
+}
+
+.amount-wrap-compact {
+  border-radius: var(--radius-sm);
+  padding: 0 10px 0 14px;
+}
+
+.amount-field {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 30px;
   font-weight: 700;
-  text-align: center;
-  padding: 14px;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.035em;
+  padding: 10px 0;
+  color: var(--text-primary);
+  caret-color: var(--text-primary);
+}
+
+.amount-wrap-compact .amount-field {
+  font-size: 16px;
+  font-weight: 600;
+  padding: 12px 0;
+}
+
+.amount-field::placeholder {
+  color: var(--text-muted);
+  transition: opacity 0.1s ease;
+}
+
+.amount-field:focus::placeholder {
+  opacity: 0;
+}
+
+.amount-currency {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-left: 8px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.amount-clear {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-left: 8px;
+  flex-shrink: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.85);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.amount-wrap.has-value .amount-clear {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+/* Minimalist Range Slider (Savings Plan Configurator) */
+.slider-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 2px;
+}
+
+.savings-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--bg-surface-2);
+  outline: none;
+  cursor: pointer;
+}
+
+.savings-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  border: 3px solid var(--bg-sheet);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.savings-slider::-webkit-slider-thumb:active {
+  transform: scale(1.12);
+}
+
+.savings-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  border: 3px solid var(--bg-sheet);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.plan-impact-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.impact-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+}
+
+.impact-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.impact-val {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .cat-grid {
@@ -1130,9 +1357,15 @@ body.sheet-open .floating-dock {
   animation: toastEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes viewEnter {
-  from { opacity: 0; transform: translateY(6px); }
+@keyframes surfaceEnter {
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes checkPop {
+  0% { transform: scale(0.8); }
+  60% { transform: scale(1.14); }
+  100% { transform: scale(1); }
 }
 
 @keyframes toastEnter {

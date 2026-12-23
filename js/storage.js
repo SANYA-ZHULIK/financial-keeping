@@ -1,7 +1,7 @@
 const STORAGE_KEY = 'finflow_byn_v1';
 const LEGACY_KEY = 'finflow_state_v1';
 
-export const CURRENCY = 'Br';
+export const CURRENCY = 'BYN';
 
 export const DEFAULT_CATEGORIES = [
   { id: 'groceries', name: 'Продукты', color: '#8ED1FC', type: 'expense' },
@@ -47,8 +47,9 @@ export function createEmptyMonthPlan() {
 
 export function createEmptyState() {
   return {
-    version: 2,
+    version: 3,
     isDemo: false,
+    stashSaved: 0, // Stable savings already set aside outside this month's cashflow
     settings: {
       currency: CURRENCY,
       theme: 'dark'
@@ -75,15 +76,16 @@ export function createDemoState() {
   };
 
   return {
-    version: 2,
+    version: 3,
     isDemo: true,
+    stashSaved: 3200,
     settings: {
       currency: CURRENCY,
       theme: 'dark'
     },
     categories: structuredClone(DEFAULT_CATEGORIES),
     goals: [
-      { id: 'goal_cushion', name: 'Подушка безопасности', target: 10000, saved: 3600 },
+      { id: 'goal_cushion', name: 'Подушка безопасности', target: 10000, saved: 3650 },
       { id: 'goal_trip', name: 'Отпуск', target: 4500, saved: 1400 }
     ],
     months: {
@@ -127,12 +129,12 @@ export function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      // If user already created real (non-demo) data in legacy key, migrate it to BYN
       const legacyRaw = localStorage.getItem(LEGACY_KEY);
       if (legacyRaw) {
         const legacy = JSON.parse(legacyRaw);
         if (legacy && !legacy.isDemo && Array.isArray(legacy.transactions) && legacy.transactions.length > 0) {
-          legacy.version = 2;
+          legacy.version = 3;
+          legacy.stashSaved = Number(legacy.stashSaved) || 0;
           legacy.settings = { theme: legacy.settings?.theme || 'dark', currency: CURRENCY };
           saveState(legacy);
           return legacy;
@@ -146,6 +148,8 @@ export function loadState() {
     if (!parsed || typeof parsed !== 'object') {
       return createEmptyState();
     }
+    parsed.version = 3;
+    parsed.stashSaved = Number(parsed.stashSaved) || 0;
     parsed.settings = { theme: 'dark', ...(parsed.settings || {}), currency: CURRENCY };
     parsed.categories = Array.isArray(parsed.categories) && parsed.categories.length
       ? parsed.categories
@@ -209,8 +213,9 @@ export function parseImportedJSON(text) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.transactions) || typeof data.months !== 'object') {
     throw new Error('Неверный формат файла резервной копии');
   }
-  data.version = 2;
+  data.version = 3;
   data.isDemo = false;
+  data.stashSaved = Number(data.stashSaved) || 0;
   data.settings = { theme: data.settings?.theme || 'dark', currency: CURRENCY };
   data.categories = Array.isArray(data.categories) && data.categories.length
     ? data.categories

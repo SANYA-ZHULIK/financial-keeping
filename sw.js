@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finflow-v4';
+const CACHE_NAME = 'finflow-v5';
 const ASSETS = [
   './',
   './index.html',

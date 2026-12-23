@@ -5,6 +5,11 @@ const MONTH_NAMES = [
   'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
 ];
 
+const MONTH_PREPOSITIONAL = [
+  'январе', 'феврале', 'марте', 'апреле', 'мае', 'июне',
+  'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'
+];
+
 const MONTH_SHORT = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
 
 export function formatMonthTitle(monthKey) {
@@ -15,6 +20,11 @@ export function formatMonthTitle(monthKey) {
 export function formatMonthNameOnly(monthKey) {
   const [, m] = monthKey.split('-').map(Number);
   return MONTH_NAMES[m - 1];
+}
+
+export function formatMonthPrep(monthKey) {
+  const [, m] = monthKey.split('-').map(Number);
+  return MONTH_PREPOSITIONAL[m - 1];
 }
 
 export function formatMonthShort(monthKey) {
@@ -218,6 +228,12 @@ export function computeMonthMetrics(state, monthKey) {
     bucketLabels.push(`${start + 1} ${formatMonthShort(monthKey).toLowerCase()}`);
   }
 
+  // Total stable savings across all time = user's stable stash + all saving transactions recorded
+  const allTimeSavedTxs = state.transactions
+    .filter((tx) => tx.type === 'saving')
+    .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
+  const totalSavingsStash = Math.round(((Number(state.stashSaved) || 0) + allTimeSavedTxs) * 100) / 100;
+
   return {
     monthKey,
     mode,
@@ -232,6 +248,7 @@ export function computeMonthMetrics(state, monthKey) {
     currentBalance,
     savingsTarget,
     actualSaved,
+    totalSavingsStash,
     reservedSavings,
     plannedSavingsRate,
     actualSavingsProgress,

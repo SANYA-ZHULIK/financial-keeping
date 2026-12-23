@@ -13,6 +13,9 @@ import {
 } from './storage.js';
 import {
   computeMonthMetrics,
+  getCurrentPeriodKey,
+  getPeriodBounds,
+  normalizePayday,
   formatMonthTitle,
   formatMonthNameOnly,
   formatMonthPrep,
@@ -29,7 +32,7 @@ import {
 
 let state = loadState();
 let activeTab = 'overview';
-let currentMonthKey = getMonthKey(new Date());
+let currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
 
 let txFilterType = 'all';
 let txFilterCategory = 'all';
@@ -38,6 +41,7 @@ let analyticsMode = 'month';
 
 const mainEl = document.getElementById('app-main');
 const pageTitleEl = document.getElementById('page-title');
+const monthNavEl = document.getElementById('month-nav');
 const monthLabelEl = document.getElementById('btn-month-label');
 const sheetBackdrop = document.getElementById('sheet-backdrop');
 const sheetContainer = document.getElementById('sheet-container');
@@ -48,7 +52,7 @@ const toastContainer = document.getElementById('toast-container');
 const importFileInput = document.getElementById('import-file-input');
 
 const TAB_TITLES = {
-  overview: 'Обзор',
+  overview: '',
   plan: 'План',
   analytics: 'Анализ',
   transactions: 'История'
@@ -119,17 +123,19 @@ function renderAmountField({ id, value = '', placeholder = '0', compact = false,
 function bindAmountInputs(root) {
   root.querySelectorAll('[data-amount-input]').forEach((input) => {
     const wrap = input.closest('.amount-wrap');
+    input.dataset.origPh = input.getAttribute('placeholder') || '0';
 
     const syncHasValue = () => {
       if (wrap) wrap.classList.toggle('has-value', input.value.trim().length > 0);
     };
 
     input.addEventListener('focus', () => {
+      // Explicitly clear placeholder in JS as well — iOS Safari ignores CSS :focus::placeholder in some PWA builds
+      input.setAttribute('placeholder', '');
       if (input.value === '0' || input.value === '0,00') {
         input.value = '';
         syncHasValue();
       } else if (input.value.length > 0) {
-        // Select all so the very first keystroke replaces the old sum cleanly
         setTimeout(() => {
           try {
             input.setSelectionRange(0, input.value.length);
@@ -137,6 +143,12 @@ function bindAmountInputs(root) {
             input.select();
           }
         }, 0);
+      }
+    });
+
+    input.addEventListener('blur', () => {
+      if (!input.value.trim()) {
+        input.setAttribute('placeholder', input.dataset.origPh || '0');
       }
     });
 
@@ -364,8 +376,18 @@ function render(animate = false) {
   applyTheme();
   ensureMonthPlan(state, currentMonthKey);
 
-  pageTitleEl.textContent = TAB_TITLES[activeTab] || 'Обзор';
-  monthLabelEl.textContent = formatMonthTitle(currentMonthKey);
+  const tabTitle = TAB_TITLES[activeTab] || '';
+  if (tabTitle) {
+    pageTitleEl.hidden = false;
+    pageTitleEl.textContent = tabTitle;
+    monthNavEl.classList.remove('is-primary');
+  } else {
+    pageTitleEl.hidden = true;
+    pageTitleEl.textContent = '';
+    monthNavEl.classList.add('is-primary');
+  }
+
+  monthLabelEl.textContent = formatMonthTitle(currentMonthKey, state.settings.payday);
 
   document.querySelectorAll('.dock-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === activeTab);
@@ -400,11 +422,12 @@ function renderOverviewTab(m) {
     ? (isOverToday ? 'Перерасход за сегодня' : 'Можно потратить сегодня')
     : m.mode === 'future'
       ? 'Плановый лимит в день'
-      : 'Остаток за месяц';
+      : 'Остаток за период';
 
+  const daysText = m.payday > 1 ? `до ЗП ${m.daysRemaining} дн.` : `осталось ${m.daysRemaining} дн.`;
   const heroSub = m.mode === 'current'
-    ? `Норма ${formatMoney(Math.max(0, m.dailyAllowance))}/день · осталось ${m.daysRemaining} дн.`
-    : `Свободный бюджет на месяц: ${formatMoney(m.flexibleBudget)}`;
+    ? `Норма ${formatMoney(Math.max(0, m.dailyAllowance))}/день · ${daysText}`
+    : `Свободный бюджет: ${formatMoney(m.flexibleBudget)}`;
 
   const demoBar = state.isDemo ? `
     <div class="demo-bar">
@@ -439,7 +462,8 @@ function renderOverviewTab(m) {
   ` : '';
 
   const recentTxs = m.monthTxs.slice(0, 5);
-  const monthPrep = formatMonthPrep(m.monthKey);
+  const periodPrep = formatMonthPrep(m.monthKey, m.payday);
+  const spentLabel = m.payday > 1 ? 'Потрачено до ЗП' : `Потрачено в ${periodPrep}`;
 
   return `
     ${demoBar}
@@ -460,7 +484,7 @@ function renderOverviewTab(m) {
           <div class="stat-val num">${formatMoney(m.currentBalance)}</div>
         </button>
         <div style="padding: 6px 0;">
-          <div class="stat-label">Потрачено в ${monthPrep}</div>
+          <div class="stat-label">${spentLabel}</div>
           <div class="stat-val num">${formatMoney(m.actualExpense)}</div>
         </div>
       </div>
@@ -475,7 +499,7 @@ function renderOverviewTab(m) {
       <div class="section-header" style="margin-bottom:10px;">
         <h2 class="section-title">Копилка</h2>
         <button class="sync-link" data-action="open-savings-plan">
-          ${m.savingsTarget > 0 ? `План ${formatMoney(m.savingsTarget)}/мес` : 'Задать план'}
+          ${m.savingsTarget > 0 ? `План ${formatMoney(m.savingsTarget)}` : 'Задать план'}
         </button>
       </div>
 
@@ -484,7 +508,7 @@ function renderOverviewTab(m) {
       </div>
 
       <div class="stash-meta">
-        <span>В ${monthPrep}: <strong style="color:var(--text-primary); font-weight:600;" class="num">${formatMoney(m.actualSaved)}</strong>${m.savingsTarget > 0 ? ` из ${formatMoney(m.savingsTarget)}` : ''}</span>
+        <span>В ${periodPrep}: <strong style="color:var(--text-primary); font-weight:600;" class="num">${formatMoney(m.actualSaved)}</strong>${m.savingsTarget > 0 ? ` из ${formatMoney(m.savingsTarget)}` : ''}</span>
         <span class="num">${m.actualSavingsProgress}%</span>
       </div>
 
@@ -521,8 +545,21 @@ function renderOverviewTab(m) {
 // =========================================================================
 function renderPlanTab(m) {
   const unallocated = m.flexibleBudget - m.totalCategoryLimits;
+  const paydaySub = m.payday > 1
+    ? `Цикл с ${m.payday}-го числа (${m.bounds.shortLabel}, ${m.totalDays} дн.)`
+    : 'Календарный месяц (с 1-го числа)';
 
   return `
+    <section class="surface surface-tight clickable" data-action="edit-payday" style="cursor:pointer;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+        <div>
+          <div class="section-title" style="margin-bottom:2px;">День зарплаты</div>
+          <div style="font-size:12.5px; color:var(--text-secondary);">${paydaySub}</div>
+        </div>
+        <span class="sync-link">${m.payday}-е число</span>
+      </div>
+    </section>
+
     <div class="metric-grid-2">
       <div class="metric-card" data-action="edit-month-core">
         <div class="metric-label">Доход (план)</div>
@@ -635,7 +672,8 @@ function renderAnalyticsTab(m) {
 
   const splineStroke = isForecast ? '#8ED1FC' : '#D4FF52';
   const splineBadgeVal = isForecast ? formatMoney(Math.max(0, m.projectedTotalSavings)) : formatMoney(m.actualExpense);
-  const splineTitle = isForecast ? 'Прогноз накоплений' : `Траты за ${formatMonthNameOnly(m.monthKey).toLowerCase()}`;
+  const periodShort = formatMonthNameOnly(m.monthKey, m.payday);
+  const splineTitle = isForecast ? 'Прогноз накоплений' : `Траты (${periodShort.toLowerCase()})`;
 
   const topLeaks = m.categoryStats
     .filter((c) => c.spent > 0)
@@ -644,7 +682,7 @@ function renderAnalyticsTab(m) {
 
   return `
     <div class="toggle-row">
-      <span style="font-size:13px; color:var(--text-secondary);">${formatMonthNameOnly(m.monthKey)}</span>
+      <span style="font-size:13px; color:var(--text-secondary);">${periodShort}</span>
       <div class="pill-toggle">
         <button class="pill-toggle-btn ${!isForecast ? 'active' : ''}" data-action="analytics-mode" data-val="month">Факт</button>
         <button class="pill-toggle-btn ${isForecast ? 'active' : ''}" data-action="analytics-mode" data-val="forecast">Прогноз</button>
@@ -1135,9 +1173,9 @@ function openSyncBalanceSheet() {
       return;
     }
 
-    const txDate = currentMonthKey === getMonthKey(new Date())
+    const txDate = metrics.mode === 'current'
       ? formatDateISO(new Date())
-      : `${currentMonthKey}-01`;
+      : metrics.bounds.startISO;
 
     if (diff < 0) {
       state.transactions.push({
@@ -1176,10 +1214,12 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
   let selectedGoalId = tx?.goalId || (state.goals[0]?.id || '');
   let draftAmount = tx ? tx.amount : '';
   let draftNote = tx?.note || '';
+  const bounds = getPeriodBounds(currentMonthKey, state.settings.payday);
+  const todayISO = formatDateISO(new Date());
   let draftDate = tx?.date || (
-    currentMonthKey === getMonthKey(new Date())
-      ? formatDateISO(new Date())
-      : `${currentMonthKey}-01`
+    todayISO >= bounds.startISO && todayISO <= bounds.endISO
+      ? todayISO
+      : bounds.startISO
   );
 
   function buildFormHtml() {
@@ -1336,7 +1376,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
 function openMonthCoreSheet() {
   const plan = ensureMonthPlan(state, currentMonthKey);
 
-  openSheet(formatMonthTitle(currentMonthKey), `
+  openSheet(formatMonthTitle(currentMonthKey, state.settings.payday), `
     <form id="core-plan-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="field">
         <label class="field-label">Плановый доход за месяц</label>
@@ -1519,13 +1559,105 @@ function openGoalSheet(goal = null) {
   }
 }
 
-// 9. Settings Sheet
+// 9. Payday Selector Sheet ("День зарплаты")
+function openPaydaySheet() {
+  const currentPd = normalizePayday(state.settings.payday);
+  const presets = [
+    { day: 1, label: '1-е (месяц)' },
+    { day: 5, label: '5-е' },
+    { day: 10, label: '10-е' },
+    { day: 15, label: '15-е' },
+    { day: 20, label: '20-е' },
+    { day: 25, label: '25-е' }
+  ];
+
+  openSheet('День зарплаты', `
+    <form id="payday-form" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="field">
+        <label class="field-label">Быстрый выбор числа</label>
+        <div class="chip-row" style="flex-wrap:wrap;">
+          ${presets.map((p) => `
+            <button type="button" class="chip ${p.day === currentPd ? 'active' : ''}" data-pick-payday="${p.day}">
+              ${p.label}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label">Или укажите любое число месяца (1–31)</label>
+        <input class="input num" id="payday-input" type="text" inputmode="numeric" value="${currentPd}" required />
+      </div>
+
+      <div class="balance-diff-box" id="payday-preview">
+        <span>Текущий период</span>
+        <strong class="num"></strong>
+      </div>
+
+      <button class="btn btn-primary" type="submit">Применить цикл</button>
+    </form>
+  `);
+
+  const pdInput = document.getElementById('payday-input');
+  const preview = document.getElementById('payday-preview');
+
+  function refreshPreview() {
+    const pd = normalizePayday(pdInput.value);
+    const pk = getCurrentPeriodKey(new Date(), pd);
+    const b = getPeriodBounds(pk, pd);
+    preview.innerHTML = `<span>Текущий период</span><strong class="num">${b.label} (${b.totalDays} дн.)</strong>`;
+    sheetBody.querySelectorAll('[data-pick-payday]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.pickPayday) === pd);
+    });
+  }
+
+  pdInput.addEventListener('focus', () => {
+    setTimeout(() => {
+      try { pdInput.setSelectionRange(0, pdInput.value.length); } catch (_) { pdInput.select(); }
+    }, 0);
+  });
+
+  pdInput.addEventListener('input', () => {
+    pdInput.value = pdInput.value.replace(/[^0-9]/g, '').slice(0, 2);
+    refreshPreview();
+  });
+
+  sheetBody.querySelectorAll('[data-pick-payday]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      pdInput.value = btn.dataset.pickPayday;
+      refreshPreview();
+    });
+  });
+
+  refreshPreview();
+
+  document.getElementById('payday-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const pd = normalizePayday(pdInput.value);
+    state.settings.payday = pd;
+    currentMonthKey = getCurrentPeriodKey(new Date(), pd);
+    closeSheet();
+    showToast(pd === 1 ? 'Расчёт по календарному месяцу' : `Цикл от ЗП: с ${pd}-го числа`);
+    persistAndRender();
+  });
+}
+
+// 10. Settings Sheet
 function openSettingsSheet() {
   let armedWipe = false;
 
   function buildSettingsHtml() {
     const isDark = state.settings.theme !== 'light';
+    const pd = normalizePayday(state.settings.payday);
     return `
+      <div class="field">
+        <label class="field-label">Расчётный период (от ЗП до ЗП)</label>
+        <button type="button" class="btn btn-secondary" id="btn-open-payday" style="justify-content:space-between; padding:0 16px;">
+          <span>День зарплаты</span>
+          <span class="num" style="color:var(--text-secondary);">${pd === 1 ? '1-е (месяц)' : `${pd}-е число`}</span>
+        </button>
+      </div>
+
       <div class="field">
         <label class="field-label">Тема</label>
         <div class="segmented" style="grid-template-columns:1fr 1fr;">
@@ -1553,6 +1685,10 @@ function openSettingsSheet() {
   }
 
   function bindSettingsEvents() {
+    document.getElementById('btn-open-payday').addEventListener('click', () => {
+      openPaydaySheet();
+    });
+
     sheetBody.querySelectorAll('[data-set-theme]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.settings.theme = btn.dataset.setTheme;
@@ -1573,7 +1709,7 @@ function openSettingsSheet() {
 
     document.getElementById('btn-load-demo').addEventListener('click', () => {
       state = createDemoState();
-      currentMonthKey = getMonthKey(new Date());
+      currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
       closeSheet();
       showToast(`Загружен пример в ${CURRENCY}`);
       persistAndRender();
@@ -1587,7 +1723,7 @@ function openSettingsSheet() {
         return;
       }
       state = createEmptyState();
-      currentMonthKey = getMonthKey(new Date());
+      currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
       closeSheet();
       showToast('Данные очищены');
       persistAndRender();
@@ -1612,7 +1748,7 @@ document.getElementById('btn-next-month').addEventListener('click', () => {
 });
 
 document.getElementById('btn-month-label').addEventListener('click', () => {
-  currentMonthKey = getMonthKey(new Date());
+  currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
   render(true);
 });
 
@@ -1663,6 +1799,8 @@ mainEl.addEventListener('click', (e) => {
 
   if (action === 'sync-balance') {
     openSyncBalanceSheet();
+  } else if (action === 'edit-payday') {
+    openPaydaySheet();
   } else if (action === 'open-savings-plan') {
     openSavingsPlanSheet();
   } else if (action === 'edit-stash') {
@@ -1675,7 +1813,7 @@ mainEl.addEventListener('click', (e) => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   } else if (action === 'start-clean') {
     state = createEmptyState();
-    currentMonthKey = getMonthKey(new Date());
+    currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
     activeTab = 'overview';
     persistAndRender();
     openSavingsPlanSheet();
@@ -1746,8 +1884,16 @@ mainEl.addEventListener('input', (e) => {
 });
 
 if ('serviceWorker' in navigator) {
+  let reloadedForSw = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloadedForSw) return;
+    reloadedForSw = true;
+    window.location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
   });
 }
 

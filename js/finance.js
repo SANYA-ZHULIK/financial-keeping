@@ -5,42 +5,122 @@ const MONTH_NAMES = [
   'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
 ];
 
+const MONTH_GEN_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
 const MONTH_PREPOSITIONAL = [
   'январе', 'феврале', 'марте', 'апреле', 'мае', 'июне',
   'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'
 ];
 
-const MONTH_SHORT = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
+const MS_PER_DAY = 86400000;
 
-export function formatMonthTitle(monthKey) {
-  const [y, m] = monthKey.split('-').map(Number);
-  return `${MONTH_NAMES[m - 1]} ${y}`;
+function daysInYearMonth(year, month1to12) {
+  return new Date(year, month1to12, 0).getDate();
 }
 
-export function formatMonthNameOnly(monthKey) {
-  const [, m] = monthKey.split('-').map(Number);
-  return MONTH_NAMES[m - 1];
+function makeLocalDate(year, month1to12, day) {
+  return new Date(year, month1to12 - 1, day);
 }
 
-export function formatMonthPrep(monthKey) {
-  const [, m] = monthKey.split('-').map(Number);
+function diffDaysInclusive(startDate, endDate) {
+  const s = Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+  const e = Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+  return Math.round((e - s) / MS_PER_DAY) + 1;
+}
+
+function diffDays(fromDate, toDate) {
+  const s = Date.UTC(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
+  const e = Date.UTC(toDate.getFullYear(), toDate.getMonth(), toDate.getDate());
+  return Math.round((e - s) / MS_PER_DAY);
+}
+
+export function normalizePayday(payday) {
+  const n = parseInt(payday, 10);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(31, n));
+}
+
+/**
+ * Returns the period start/end dates & labels for a given periodKey ('YYYY-MM') and payday (1..31).
+ * When payday === 1, period is the calendar month.
+ * When payday > 1 (e.g. 10), period '2026-12' runs from Dec 10, 2026 to Jan 9, 2027.
+ */
+export function getPeriodBounds(periodKey, payday = 1) {
+  const pd = normalizePayday(payday);
+  const [y, m] = periodKey.split('-').map(Number);
+
+  const startDay = Math.min(pd, daysInYearMonth(y, m));
+  const startDate = makeLocalDate(y, m, startDay);
+
+  const nextMonthDate = new Date(y, m, 1); // m is 1-based, so (y, m, 1) is 1st of next month
+  const nextY = nextMonthDate.getFullYear();
+  const nextM = nextMonthDate.getMonth() + 1;
+  const nextStartDay = Math.min(pd, daysInYearMonth(nextY, nextM));
+  const nextStartDate = makeLocalDate(nextY, nextM, nextStartDay);
+
+  const endDate = new Date(nextStartDate.getFullYear(), nextStartDate.getMonth(), nextStartDate.getDate() - 1);
+
+  const startISO = formatDateISO(startDate);
+  const endISO = formatDateISO(endDate);
+  const totalDays = diffDaysInclusive(startDate, endDate);
+
+  const label = pd === 1
+    ? `${MONTH_NAMES[m - 1]} ${y}`
+    : `${startDate.getDate()} ${MONTH_GEN_SHORT[startDate.getMonth()]} — ${endDate.getDate()} ${MONTH_GEN_SHORT[endDate.getMonth()]}`;
+
+  const shortLabel = pd === 1
+    ? MONTH_NAMES[m - 1]
+    : `${startDate.getDate()} ${MONTH_GEN_SHORT[startDate.getMonth()]} — ${endDate.getDate()} ${MONTH_GEN_SHORT[endDate.getMonth()]}`;
+
+  return {
+    periodKey,
+    payday: pd,
+    startDate,
+    endDate,
+    nextStartDate,
+    startISO,
+    endISO,
+    totalDays,
+    label,
+    shortLabel
+  };
+}
+
+/**
+ * Finds the active periodKey containing `date` given `payday`.
+ */
+export function getCurrentPeriodKey(date = new Date(), payday = 1) {
+  const pd = normalizePayday(payday);
+  const y = date.getFullYear();
+  const m = date.getMonth() + 1;
+  if (pd === 1) return getMonthKey(date);
+
+  const startDayThisMonth = Math.min(pd, daysInYearMonth(y, m));
+  if (date.getDate() >= startDayThisMonth) {
+    return `${y}-${String(m).padStart(2, '0')}`;
+  }
+  const prev = new Date(y, m - 2, 1);
+  return getMonthKey(prev);
+}
+
+export function formatMonthTitle(periodKey, payday = 1) {
+  return getPeriodBounds(periodKey, payday).label;
+}
+
+export function formatMonthNameOnly(periodKey, payday = 1) {
+  return getPeriodBounds(periodKey, payday).shortLabel;
+}
+
+export function formatMonthPrep(periodKey, payday = 1) {
+  if (normalizePayday(payday) > 1) return 'этом периоде';
+  const [, m] = periodKey.split('-').map(Number);
   return MONTH_PREPOSITIONAL[m - 1];
 }
 
-export function formatMonthShort(monthKey) {
-  const [, m] = monthKey.split('-').map(Number);
-  return MONTH_SHORT[m - 1];
-}
-
-export function shiftMonthKey(monthKey, delta) {
-  const [y, m] = monthKey.split('-').map(Number);
+export function shiftMonthKey(periodKey, delta) {
+  const [y, m] = periodKey.split('-').map(Number);
   const d = new Date(y, m - 1 + delta, 1);
   return getMonthKey(d);
-}
-
-export function getDaysInMonth(monthKey) {
-  const [y, m] = monthKey.split('-').map(Number);
-  return new Date(y, m, 0).getDate();
 }
 
 export function formatNumber(amount) {
@@ -71,12 +151,13 @@ export function formatShortDate(isoDate) {
   if (isoDate === today) return 'Сегодня';
   if (isoDate === yesterday) return 'Вчера';
   const [, m, d] = isoDate.split('-').map(Number);
-  const monthsGen = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-  return `${d} ${monthsGen[m - 1]}`;
+  return `${d} ${MONTH_GEN_SHORT[m - 1]}`;
 }
 
-export function computeMonthMetrics(state, monthKey) {
-  const plan = state.months[monthKey] || {
+export function computeMonthMetrics(state, periodKey) {
+  const payday = normalizePayday(state.settings?.payday);
+  const bounds = getPeriodBounds(periodKey, payday);
+  const plan = state.months[periodKey] || {
     plannedIncome: 0,
     savingsTarget: 0,
     fixedBills: [],
@@ -84,19 +165,18 @@ export function computeMonthMetrics(state, monthKey) {
   };
 
   const today = new Date();
-  const currentMonthKey = getMonthKey(today);
   const todayISO = formatDateISO(today);
-  const totalDays = getDaysInMonth(monthKey);
+  const totalDays = bounds.totalDays;
 
   let mode = 'current';
   let daysElapsed = totalDays;
   let daysRemaining = 0;
 
-  if (monthKey === currentMonthKey) {
+  if (todayISO >= bounds.startISO && todayISO <= bounds.endISO) {
     mode = 'current';
-    daysElapsed = today.getDate();
-    daysRemaining = totalDays - today.getDate() + 1;
-  } else if (monthKey > currentMonthKey) {
+    daysElapsed = diffDays(bounds.startDate, today) + 1;
+    daysRemaining = diffDays(today, bounds.endDate) + 1;
+  } else if (todayISO < bounds.startISO) {
     mode = 'future';
     daysElapsed = 0;
     daysRemaining = totalDays;
@@ -107,7 +187,7 @@ export function computeMonthMetrics(state, monthKey) {
   }
 
   const monthTxs = state.transactions
-    .filter((tx) => tx.date && tx.date.startsWith(monthKey))
+    .filter((tx) => tx.date && tx.date >= bounds.startISO && tx.date <= bounds.endISO)
     .sort((a, b) => (b.date.localeCompare(a.date) || b.id.localeCompare(a.id)));
 
   let regularIncome = 0;
@@ -131,9 +211,10 @@ export function computeMonthMetrics(state, monthKey) {
       actualExpense += amt;
       spentByCategory[tx.categoryId] = (spentByCategory[tx.categoryId] || 0) + amt;
 
-      const dayNum = Number(tx.date.slice(8, 10));
-      if (dayNum >= 1 && dayNum <= totalDays) {
-        spentByDay[dayNum - 1] += amt;
+      const [ty, tm, td] = tx.date.split('-').map(Number);
+      const dayIdx = diffDays(bounds.startDate, makeLocalDate(ty, tm, td));
+      if (dayIdx >= 0 && dayIdx < totalDays) {
+        spentByDay[dayIdx] += amt;
       }
 
       if (mode === 'current') {
@@ -153,14 +234,10 @@ export function computeMonthMetrics(state, monthKey) {
   const plannedIncome = Number(plan.plannedIncome) || 0;
   const savingsTarget = Number(plan.savingsTarget) || 0;
 
-  // Keeps balance reconciliation exact even when actualIncome < plannedIncome
   const incomeBase = Math.max(plannedIncome, regularIncome) + adjustmentIncome;
   const reservedSavings = Math.max(savingsTarget, actualSaved);
 
-  // Actual money currently available (on card/cash) before unpaid future bills
   const currentBalance = Math.round((incomeBase - paidFixedBills - actualSaved - actualExpense) * 100) / 100;
-
-  // Spendable flexible pool for the month after reserving all fixed bills and savings target
   const flexibleBudget = Math.max(0, incomeBase - reservedSavings - totalFixedBills);
   const flexibleRemaining = Math.round((flexibleBudget - actualExpense) * 100) / 100;
 
@@ -215,27 +292,30 @@ export function computeMonthMetrics(state, monthKey) {
     .filter((b) => !b.paid)
     .sort((a, b) => (a.day || 31) - (b.day || 31));
 
+  // 6 intervals across the exact payday period
   const buckets = [];
   const bucketLabels = [];
   const bucketCount = 6;
   const step = totalDays / bucketCount;
   for (let i = 0; i < bucketCount; i++) {
-    const start = Math.floor(i * step);
-    const end = Math.min(totalDays, Math.floor((i + 1) * step));
+    const startIdx = Math.floor(i * step);
+    const endIdx = Math.min(totalDays, Math.floor((i + 1) * step));
     let sum = 0;
-    for (let d = start; d < end; d++) sum += spentByDay[d] || 0;
+    for (let d = startIdx; d < endIdx; d++) sum += spentByDay[d] || 0;
     buckets.push(sum);
-    bucketLabels.push(`${start + 1} ${formatMonthShort(monthKey).toLowerCase()}`);
+    const labelDate = new Date(bounds.startDate.getFullYear(), bounds.startDate.getMonth(), bounds.startDate.getDate() + startIdx);
+    bucketLabels.push(`${labelDate.getDate()} ${MONTH_GEN_SHORT[labelDate.getMonth()]}`);
   }
 
-  // Total stable savings across all time = user's stable stash + all saving transactions recorded
   const allTimeSavedTxs = state.transactions
     .filter((tx) => tx.type === 'saving')
     .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
   const totalSavingsStash = Math.round(((Number(state.stashSaved) || 0) + allTimeSavedTxs) * 100) / 100;
 
   return {
-    monthKey,
+    monthKey: periodKey,
+    payday,
+    bounds,
     mode,
     totalDays,
     daysElapsed,

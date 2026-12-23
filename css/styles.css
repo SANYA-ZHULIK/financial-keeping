@@ -121,10 +121,14 @@ button, input, select {
 
 .page-title {
   margin: 0;
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.035em;
   line-height: 1.1;
+}
+
+.page-title[hidden] {
+  display: none;
 }
 
 .month-nav {
@@ -132,6 +136,19 @@ button, input, select {
   align-items: center;
   gap: 2px;
   margin-left: -6px;
+}
+
+.month-nav.is-primary .month-btn {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+.month-nav.is-primary .icon-ghost {
+  width: 28px;
+  height: 28px;
+  color: var(--text-secondary);
 }
 
 .icon-ghost {
@@ -966,7 +983,7 @@ body.sheet-open .floating-dock {
 .sheet {
   width: 100%;
   max-width: 440px;
-  max-height: 88dvh;
+  max-height: calc(100dvh - env(safe-area-inset-top, 24px) - 24px);
   background: var(--bg-sheet);
   border-top-left-radius: 26px;
   border-top-right-radius: 26px;

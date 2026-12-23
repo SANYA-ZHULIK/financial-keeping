@@ -1,10 +1,10 @@
-const CACHE_NAME = 'finflow-v5';
+const CACHE_NAME = 'finflow-v6';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css',
-  './js/app.js',
+  './css/styles.css?v=6',
+  './js/app.js?v=6',
   './js/storage.js',
   './js/finance.js',
   './js/charts.js',
@@ -30,8 +30,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
+  // Bypass browser HTTP disk cache when online so iOS PWA gets fresh GitHub Pages updates immediately
+  const networkRequest = new Request(event.request, { cache: 'no-cache' });
+
   event.respondWith(
-    fetch(event.request)
+    fetch(networkRequest)
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();

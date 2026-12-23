@@ -52,7 +52,8 @@ export function createEmptyState() {
     stashSaved: 0, // Stable savings already set aside outside this month's cashflow
     settings: {
       currency: CURRENCY,
-      theme: 'dark'
+      theme: 'dark',
+      payday: 1
     },
     categories: structuredClone(DEFAULT_CATEGORIES),
     goals: [
@@ -81,7 +82,8 @@ export function createDemoState() {
     stashSaved: 3200,
     settings: {
       currency: CURRENCY,
-      theme: 'dark'
+      theme: 'dark',
+      payday: 1
     },
     categories: structuredClone(DEFAULT_CATEGORIES),
     goals: [
@@ -150,7 +152,9 @@ export function loadState() {
     }
     parsed.version = 3;
     parsed.stashSaved = Number(parsed.stashSaved) || 0;
-    parsed.settings = { theme: 'dark', ...(parsed.settings || {}), currency: CURRENCY };
+    const rawPayday = parseInt(parsed.settings?.payday, 10);
+    const payday = Number.isFinite(rawPayday) ? Math.max(1, Math.min(31, rawPayday)) : 1;
+    parsed.settings = { theme: 'dark', ...(parsed.settings || {}), currency: CURRENCY, payday };
     parsed.categories = Array.isArray(parsed.categories) && parsed.categories.length
       ? parsed.categories
       : structuredClone(DEFAULT_CATEGORIES);
@@ -216,7 +220,12 @@ export function parseImportedJSON(text) {
   data.version = 3;
   data.isDemo = false;
   data.stashSaved = Number(data.stashSaved) || 0;
-  data.settings = { theme: data.settings?.theme || 'dark', currency: CURRENCY };
+  const impPayday = parseInt(data.settings?.payday, 10);
+  data.settings = {
+    theme: data.settings?.theme || 'dark',
+    currency: CURRENCY,
+    payday: Number.isFinite(impPayday) ? Math.max(1, Math.min(31, impPayday)) : 1
+  };
   data.categories = Array.isArray(data.categories) && data.categories.length
     ? data.categories
     : structuredClone(DEFAULT_CATEGORIES);

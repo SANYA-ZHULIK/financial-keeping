@@ -1,4 +1,5 @@
 import {
+  CURRENCY,
   loadState,
   saveState,
   ensureMonthPlan,
@@ -21,25 +22,19 @@ import {
   build503020Limits
 } from './finance.js';
 import {
-  renderMiniRing,
-  renderDotMatrix,
   renderSegmentedRing,
-  renderRatioPie,
   renderSplineWave
 } from './charts.js';
 
-// Runtime state
 let state = loadState();
 let activeTab = 'overview';
 let currentMonthKey = getMonthKey(new Date());
 
-// Sub-filters
 let txFilterType = 'all';
 let txFilterCategory = 'all';
 let txSearchQuery = '';
 let analyticsMode = 'month'; // 'month' | 'forecast'
 
-// DOM refs
 const mainEl = document.getElementById('app-main');
 const pageTitleEl = document.getElementById('page-title');
 const monthLabelEl = document.getElementById('btn-month-label');
@@ -50,22 +45,14 @@ const toastContainer = document.getElementById('toast-container');
 const importFileInput = document.getElementById('import-file-input');
 
 const TAB_TITLES = {
-  overview: 'Финансы',
+  overview: 'Обзор',
   plan: 'План',
-  analytics: 'Статистика',
-  transactions: 'Операции'
+  analytics: 'Анализ',
+  transactions: 'История'
 };
 
-// Reusable crisp line SVGs (no emojis anywhere)
-const SVG = {
-  sliders: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="14"/><line x1="6" y1="10" x2="6" y2="4"/><line x1="18" y1="20" x2="18" y2="12"/><line x1="18" y1="8" x2="18" y2="4"/><circle cx="6" cy="12" r="2"/><circle cx="18" cy="10" r="2"/></svg>`,
-  minus: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="6" y1="12" x2="18" y2="12"/></svg>`,
-  plus: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="12" y1="6" x2="12" y2="18"/><line x1="6" y1="12" x2="18" y2="12"/></svg>`,
-  target: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>`,
-  check: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
-  search: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7.5"/><line x1="20" y1="20" x2="16.4" y2="16.4"/></svg>`,
-  chevronRight: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`
-};
+const SVG_CHECK = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+const SVG_SEARCH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7.5"/><line x1="20" y1="20" x2="16.4" y2="16.4"/></svg>`;
 
 function esc(str) {
   return String(str ?? '')
@@ -76,22 +63,18 @@ function esc(str) {
 }
 
 function showToast(message) {
-  const el = document.createElement('div');
-  el.className = 'toast';
-  el.textContent = message;
-  toastContainer.appendChild(el);
-  setTimeout(() => {
-    el.style.opacity = '0';
-    el.style.transition = 'opacity 0.25s ease';
-    setTimeout(() => el.remove(), 260);
-  }, 2200);
+  toastContainer.innerHTML = `<div class="toast">${esc(message)}</div>`;
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => {
+    toastContainer.innerHTML = '';
+  }, 2100);
 }
 
 function applyTheme() {
   const theme = state.settings.theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', theme);
   const meta = document.getElementById('meta-theme-color');
-  if (meta) meta.setAttribute('content', theme === 'light' ? '#F4F4F6' : '#000000');
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#F5F5F7' : '#0A0A0C');
 }
 
 function persistAndRender() {
@@ -101,10 +84,10 @@ function persistAndRender() {
 
 function getCategoryById(id) {
   if (id === 'saving') {
-    return { id: 'saving', name: 'В копилку', color: '#FFA94D', type: 'saving' };
+    return { id: 'saving', name: 'Копилка', color: '#FFA94D', type: 'saving' };
   }
   return state.categories.find((c) => c.id === id) || {
-    id: 'other', name: 'Прочее', color: '#6E6E76', type: 'expense'
+    id: 'other', name: 'Прочее', color: '#71717A', type: 'expense'
   };
 }
 
@@ -128,10 +111,10 @@ function render() {
   applyTheme();
   ensureMonthPlan(state, currentMonthKey);
 
-  pageTitleEl.textContent = TAB_TITLES[activeTab] || 'Финансы';
+  pageTitleEl.textContent = TAB_TITLES[activeTab] || 'Обзор';
   monthLabelEl.textContent = formatMonthTitle(currentMonthKey);
 
-  document.querySelectorAll('.dock-btn').forEach((btn) => {
+  document.querySelectorAll('.dock-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === activeTab);
   });
 
@@ -149,333 +132,247 @@ function render() {
 }
 
 // =========================================================================
-// TAB 1: OVERVIEW (Reference 1 Bento Obsidian Style)
+// TAB 1: OVERVIEW (Calm, uncluttered, 100% functional)
 // =========================================================================
 function renderOverviewTab(m) {
-  const cur = state.settings.currency;
-
-  const todayRatioPct = m.dailyAllowance > 0
-    ? Math.max(0, Math.min(100, Math.round((Math.max(0, m.safeTodayLeft) / m.dailyAllowance) * 100)))
-    : 0;
-
   const isOverToday = m.mode === 'current' && m.safeTodayLeft < 0;
-  const leftCardMetric = m.mode === 'current' ? m.safeTodayLeft : m.dailyAllowance;
-  const leftCardTitle = m.mode === 'current'
-    ? (isOverToday ? 'Перерасход дня' : 'На сегодня')
-    : 'Лимит в день';
-  const leftCardSub = m.mode === 'current'
-    ? `норма ${formatMoney(Math.max(0, m.dailyAllowance), cur)}`
-    : `${m.totalDays} дн. в месяце`;
+  const heroVal = m.mode === 'current' ? m.safeTodayLeft : m.mode === 'future' ? m.dailyAllowance : m.flexibleRemaining;
+  const heroLabel = m.mode === 'current'
+    ? (isOverToday ? 'Перерасход за сегодня' : 'Можно потратить сегодня')
+    : m.mode === 'future'
+      ? 'Плановый лимит в день'
+      : 'Остаток за месяц';
 
-  const saveFillPct = Math.max(6, Math.min(100, m.actualSavingsProgress));
-  const disciplinePct = m.daysElapsed > 0 ? Math.round((m.disciplinedDays / m.daysElapsed) * 100) : 100;
+  const heroRight = m.mode === 'current'
+    ? `Осталось ${m.daysRemaining} дн.`
+    : m.mode === 'future'
+      ? `${m.totalDays} дн.`
+      : 'Завершён';
 
-  const demoStrip = state.isDemo ? `
-    <div class="insight-strip" style="padding:11px 14px;">
-      <div class="insight-left">
-        <span class="insight-dot" style="background:var(--sky);"></span>
-        <div>
-          <div class="insight-title">Демо-режим</div>
-          <div class="insight-desc">Очистите пример, чтобы завести свой реальный бюджет</div>
-        </div>
-      </div>
-      <button class="btn btn-primary btn-sm" data-action="start-clean" style="flex-shrink:0;">С нуля</button>
+  const heroSub = m.mode === 'current'
+    ? `Норма ${formatMoney(Math.max(0, m.dailyAllowance))} в день, сегодня потрачено ${formatMoney(m.spentToday)}`
+    : `Свободный бюджет на месяц: ${formatMoney(m.flexibleBudget)}`;
+
+  const demoBar = state.isDemo ? `
+    <div class="demo-bar">
+      <span>Демо-данные в BYN</span>
+      <button class="btn btn-primary btn-inline" data-action="start-clean">Начать с нуля</button>
     </div>
   ` : '';
 
-  // Upcoming bill or discipline footer inside dot-matrix bento card
-  const nextBill = m.upcomingBills[0];
-  const dotFooterTitle = nextBill
-    ? `${nextBill.name} · ${formatMoney(nextBill.amount, cur)}`
-    : `Дисциплина: ${m.disciplinedDays} из ${m.daysElapsed} дн.`;
-  const dotFooterSub = nextBill
-    ? `Платёж до ${nextBill.day}-го · всего в норме ${m.disciplinedDays} дн.`
-    : 'Дни, когда расходы не превышали норму';
+  const billsBlock = m.upcomingBills.length > 0 ? `
+    <section class="surface surface-tight">
+      <div class="section-header">
+        <h2 class="section-title">Ожидают оплаты</h2>
+        <button class="text-action" data-action="goto-tab" data-tab="plan">Все</button>
+      </div>
+      <div class="clean-list">
+        ${m.upcomingBills.slice(0, 3).map((b) => `
+          <div class="clean-row">
+            <div class="row-main">
+              <button class="bill-box ${b.paid ? 'paid' : ''}" data-action="toggle-bill" data-id="${b.id}" aria-label="Отметить оплату">
+                ${b.paid ? SVG_CHECK : ''}
+              </button>
+              <div class="row-text">
+                <div class="row-title">${esc(b.name)}</div>
+                <div class="row-sub">До ${b.day || 1}-го числа</div>
+              </div>
+            </div>
+            <div class="row-amount num">${formatMoney(b.amount)}</div>
+          </div>
+        `).join('')}
+      </div>
+    </section>
+  ` : '';
 
-  const recentTxs = m.monthTxs.slice(0, 4);
+  const recentTxs = m.monthTxs.slice(0, 5);
 
   return `
-    ${demoStrip}
+    ${demoBar}
 
-    <!-- Top 2-column Bento Squares (Reference 1 layout) -->
-    <div class="bento-grid-2">
-      <div class="bento-card bento-square clickable" data-action="quick-tx" data-type="expense">
-        <div class="bento-top-row">
-          ${renderMiniRing(todayRatioPct, m.mode === 'current' ? `${m.daysRemaining}` : `${m.totalDays}`)}
-          <span class="corner-icon">${SVG.sliders}</span>
+    <section class="surface">
+      <div class="hero-top">
+        <span>${heroLabel}</span>
+        <span>${heroRight}</span>
+      </div>
+      <div class="hero-number num" style="color:${isOverToday ? 'var(--coral)' : 'var(--text-primary)'}">
+        ${formatNumber(heroVal)}<span class="unit">${CURRENCY}</span>
+      </div>
+      <div class="hero-sub">${heroSub}</div>
+
+      <div class="hero-stats">
+        <div>
+          <div class="stat-label">Остаток мес.</div>
+          <div class="stat-val num">${formatMoney(m.flexibleRemaining)}</div>
         </div>
         <div>
-          <div class="big-metric num" style="font-size:23px; margin-bottom:8px; color:${isOverToday ? 'var(--coral)' : 'var(--text-primary)'};">
-            ${formatNumber(leftCardMetric)}<span class="unit">${cur}</span>
-          </div>
-          <div class="bento-foot-title">${leftCardTitle}</div>
-          <div class="bento-foot-sub">${leftCardSub}</div>
-        </div>
-      </div>
-
-      <div class="bento-card bento-square clickable" data-action="goto-tab" data-tab="plan">
-        <div class="bento-top-row">
-          <div class="big-metric num">
-            ${formatNumber(m.flexibleRemaining)}<span class="unit">${cur}</span>
-          </div>
-          <span class="corner-icon">${SVG.sliders}</span>
+          <div class="stat-label">Потрачено</div>
+          <div class="stat-val num">${formatMoney(m.actualExpense)}</div>
         </div>
         <div>
-          <div class="bento-foot-title">Остаток месяца</div>
-          <div class="bento-foot-sub">из ${formatMoney(m.flexibleBudget, cur)}</div>
+          <div class="stat-label">В копилке</div>
+          <div class="stat-val num">${formatMoney(m.actualSaved)}</div>
         </div>
       </div>
+    </section>
+
+    <div class="action-pair">
+      <button class="pill-btn pill-btn-solid" data-action="quick-tx" data-type="expense">− Расход</button>
+      <button class="pill-btn" data-action="quick-tx" data-type="income">+ Доход</button>
     </div>
 
-    <!-- Dot-Matrix Discipline Calendar Card (Reference 1 signature block) -->
-    <div class="bento-card clickable" data-action="goto-tab" data-tab="analytics">
-      <div class="dot-matrix-header">
-        <span class="dot-matrix-months">${formatMonthNameOnly(m.monthKey)} · темп по дням</span>
-        <div class="dot-matrix-legend">
-          <span class="dot-legend-pair"><span class="day-dot saved" style="width:5px;height:5px;"></span> экономия</span>
-          <span class="dot-legend-pair"><span class="day-dot over" style="width:5px;height:5px;"></span> перебор</span>
-        </div>
+    <section class="surface surface-tight">
+      <div class="section-header" style="margin-bottom:8px;">
+        <h2 class="section-title">Копилка за месяц</h2>
+        <button class="text-action" data-action="quick-tx" data-type="saving">Отложить</button>
       </div>
-      ${renderDotMatrix(m.spentByDay, m.flexibleBudget / m.totalDays, m.daysElapsed, m.mode)}
-      <div class="dot-card-footer">
-        <div class="dot-card-left">
-          ${renderMiniRing(disciplinePct, `${m.disciplinedDays}`, true)}
-          <div class="row-info">
-            <div class="bento-foot-title" style="font-size:14px;">${esc(dotFooterTitle)}</div>
-            <div class="bento-foot-sub">${esc(dotFooterSub)}</div>
-          </div>
-        </div>
-        <span class="corner-icon">${SVG.sliders}</span>
+      <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px;">
+        <span class="num" style="font-size:16px; font-weight:600;">${formatMoney(m.actualSaved)} <span style="font-size:13px; font-weight:400; color:var(--text-secondary);">из ${formatMoney(m.savingsTarget)}</span></span>
+        <span class="num" style="font-size:13px; color:var(--text-secondary);">${m.actualSavingsProgress}%</span>
       </div>
-    </div>
+      <div class="progress-line">
+        <div class="progress-line-fill" style="width:${Math.min(100, m.actualSavingsProgress)}%; background:var(--amber);"></div>
+      </div>
+    </section>
 
-    <!-- Split-Fill Progress Card (Reference 1 "Volume lifted | 3.200 lbs" card) -->
-    <div class="split-bar-card" data-action="quick-tx" data-type="saving">
-      <div class="split-bar-fill" style="width:${saveFillPct}%"></div>
-      <div class="split-bar-left">
-        <div class="bento-foot-title">Копилка месяца</div>
-        <div class="bento-foot-sub">Цель ${formatMoney(m.savingsTarget, cur)} · ${m.actualSavingsProgress}%</div>
-      </div>
-      <div class="split-bar-right">
-        <div class="split-val num">${formatNumber(m.actualSaved)}<span class="unit">${cur}</span></div>
-        <span class="corner-icon">${SVG.sliders}</span>
-      </div>
-    </div>
+    ${billsBlock}
 
-    <!-- Quick Minimalist Action Tiles -->
-    <div class="action-tiles-row">
-      <button class="action-tile" data-action="quick-tx" data-type="expense">
-        ${SVG.minus}
-        <span>Расход</span>
-      </button>
-      <button class="action-tile accent-tile" data-action="quick-tx" data-type="income">
-        ${SVG.plus}
-        <span>Доход</span>
-      </button>
-      <button class="action-tile" data-action="quick-tx" data-type="saving">
-        ${SVG.target}
-        <span>Отложить</span>
-      </button>
-    </div>
-
-    <!-- Subtle Status Strip -->
-    <div class="insight-strip ${m.advisor.tone}">
-      <div class="insight-left">
-        <span class="insight-dot"></span>
-        <div>
-          <div class="insight-title">${esc(m.advisor.title)}</div>
-          <div class="insight-desc">${esc(m.advisor.text)}</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Recent Operations -->
-    <div class="bento-card">
-      <div class="section-head">
-        <h3 class="section-label">Последние операции</h3>
-        <button class="text-btn" data-action="goto-tab" data-tab="transactions">Все (${m.monthTxs.length})</button>
+    <section class="surface surface-tight">
+      <div class="section-header">
+        <h2 class="section-title">Последние операции</h2>
+        <button class="text-action" data-action="goto-tab" data-tab="transactions">Все (${m.monthTxs.length})</button>
       </div>
       ${recentTxs.length === 0 ? `
-        <div class="empty-state" style="padding:14px 0;">
-          <div class="empty-desc">Операций пока нет. Нажмите + в правом верхнем углу.</div>
-        </div>
+        <div class="empty-state">Записей пока нет. Добавьте первый расход или доход.</div>
       ` : `
-        <div class="list-stack">
-          ${recentTxs.map((tx) => renderTxRow(tx, cur)).join('')}
+        <div class="clean-list">
+          ${recentTxs.map((tx) => renderTxRow(tx)).join('')}
         </div>
       `}
-    </div>
+    </section>
   `;
 }
 
 // =========================================================================
-// TAB 2: PLAN (Monthly Budget, Fixed Bills, Category Limits & Goals)
+// TAB 2: PLAN
 // =========================================================================
 function renderPlanTab(m) {
-  const cur = state.settings.currency;
   const unallocated = m.flexibleBudget - m.totalCategoryLimits;
-  const allocatedPct = m.flexibleBudget > 0
-    ? Math.min(100, Math.round((m.totalCategoryLimits / m.flexibleBudget) * 100))
-    : 0;
 
   return `
-    <!-- Core Income & Savings Target Squares -->
-    <div class="bento-grid-2">
-      <div class="bento-card bento-square clickable" data-action="edit-month-core" style="min-height:142px;">
-        <div class="bento-top-row">
-          <div class="big-metric num" style="font-size:24px;">
-            ${formatNumber(m.plannedIncome)}<span class="unit">${cur}</span>
-          </div>
-          <span class="corner-icon">${SVG.sliders}</span>
-        </div>
+    <div class="metric-grid-2">
+      <div class="metric-card" data-action="edit-month-core">
+        <div class="metric-label">Доход (план)</div>
+        <div class="metric-value num">${formatNumber(m.plannedIncome)}<span class="unit">${CURRENCY}</span></div>
+        <div class="metric-sub">Факт: ${formatMoney(m.actualIncome)}</div>
+      </div>
+      <div class="metric-card" data-action="edit-month-core">
+        <div class="metric-label">В копилку (${m.plannedSavingsRate}%)</div>
+        <div class="metric-value num">${formatNumber(m.savingsTarget)}<span class="unit">${CURRENCY}</span></div>
+        <div class="metric-sub">Откладываем сразу</div>
+      </div>
+    </div>
+
+    <section class="surface surface-tight">
+      <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px;">
         <div>
-          <div class="bento-foot-title">Плановый доход</div>
-          <div class="bento-foot-sub">Факт: ${formatMoney(m.actualIncome, cur)}</div>
+          <div class="section-title" style="margin-bottom:3px;">Свободно на жизнь</div>
+          <div style="font-size:12.5px; color:var(--text-secondary);">≈ ${formatMoney(m.flexibleBudget / m.totalDays)} в день</div>
         </div>
+        <div class="num" style="font-size:21px; font-weight:700;">${formatMoney(m.flexibleBudget)}</div>
       </div>
-
-      <div class="bento-card bento-square clickable" data-action="edit-month-core" style="min-height:142px;">
-        <div class="bento-top-row">
-          <div class="big-metric num" style="font-size:24px; color:var(--tangerine);">
-            ${formatNumber(m.savingsTarget)}<span class="unit">${cur}</span>
-          </div>
-          <span class="corner-icon">${SVG.sliders}</span>
-        </div>
-        <div>
-          <div class="bento-foot-title">В копилку (${m.plannedSavingsRate}%)</div>
-          <div class="bento-foot-sub">Резерв с дохода</div>
-        </div>
+      <div class="action-pair">
+        <button class="pill-btn" style="height:38px; font-size:12.5px;" data-action="apply-preset" data-mode="503020">План 50/30/20</button>
+        <button class="pill-btn" style="height:38px; font-size:12.5px;" data-action="apply-preset" data-mode="saver">Экономия 30%</button>
       </div>
-    </div>
+    </section>
 
-    <!-- Split-Fill Flexible Pool Card -->
-    <div class="split-bar-card" data-action="edit-month-core">
-      <div class="split-bar-fill" style="width:${allocatedPct}%"></div>
-      <div class="split-bar-left">
-        <div class="bento-foot-title">Свободно на жизнь</div>
-        <div class="bento-foot-sub">≈ ${formatMoney(m.flexibleBudget / m.totalDays, cur)}/день · распределено ${allocatedPct}%</div>
-      </div>
-      <div class="split-bar-right">
-        <div class="split-val num">${formatNumber(m.flexibleBudget)}<span class="unit">${cur}</span></div>
-      </div>
-    </div>
-
-    <!-- Auto-Plan Presets -->
-    <div class="preset-row">
-      <button class="preset-btn" data-action="apply-preset" data-mode="503020">
-        Автоплан 50/30/20
-        <small>20% в копилку и лимиты</small>
-      </button>
-      <button class="preset-btn" data-action="apply-preset" data-mode="saver">
-        Экономия 30%
-        <small>Усиленный план накоплений</small>
-      </button>
-    </div>
-
-    <!-- Fixed Bills -->
-    <div class="bento-card">
-      <div class="section-head">
-        <h3 class="section-label">Обязательные платежи · ${formatMoney(m.totalFixedBills, cur)}</h3>
-        <button class="text-btn" data-action="add-bill">+ Добавить</button>
+    <section class="surface surface-tight">
+      <div class="section-header">
+        <h2 class="section-title">Обязательные платежи (${formatMoney(m.totalFixedBills)})</h2>
+        <button class="text-action" data-action="add-bill">+ Добавить</button>
       </div>
       ${m.fixedBills.length === 0 ? `
-        <div class="empty-state" style="padding:12px 0;">
-          <div class="empty-desc">Аренда, ЖКХ, подписки — суммы сразу вычитаются из дневного лимита.</div>
-        </div>
+        <div class="empty-state">Аренда, коммуналка, подписки — вычитаются из бюджета заранее.</div>
       ` : `
-        <div class="list-stack">
+        <div class="clean-list">
           ${m.fixedBills.sort((a, b) => (a.day || 31) - (b.day || 31)).map((b) => `
-            <div class="flat-row ${b.paid ? 'is-paid' : ''}">
-              <div class="row-left" style="flex:1;">
-                <button class="bill-check ${b.paid ? 'paid' : ''}" data-action="toggle-bill" data-id="${b.id}" aria-label="Отметить оплату">
-                  ${b.paid ? SVG.check : ''}
+            <div class="clean-row ${b.paid ? 'is-paid' : ''}">
+              <div class="row-main">
+                <button class="bill-box ${b.paid ? 'paid' : ''}" data-action="toggle-bill" data-id="${b.id}" aria-label="Оплачено">
+                  ${b.paid ? SVG_CHECK : ''}
                 </button>
-                <div class="row-info" data-action="edit-bill" data-id="${b.id}" style="cursor:pointer; flex:1;">
+                <div class="row-text" data-action="edit-bill" data-id="${b.id}" style="cursor:pointer; flex:1;">
                   <div class="row-title">${esc(b.name)}</div>
-                  <div class="row-sub">${b.day || 1}-е число · ${b.paid ? 'оплачено' : 'ожидает'}</div>
+                  <div class="row-sub">${b.day || 1}-е число</div>
                 </div>
               </div>
-              <div class="row-amount num" data-action="edit-bill" data-id="${b.id}" style="cursor:pointer;">
-                ${formatMoney(b.amount, cur)}
-              </div>
+              <div class="row-amount num" data-action="edit-bill" data-id="${b.id}" style="cursor:pointer;">${formatMoney(b.amount)}</div>
             </div>
           `).join('')}
         </div>
       `}
-    </div>
+    </section>
 
-    <!-- Category Limits -->
-    <div class="bento-card">
-      <div class="section-head">
-        <h3 class="section-label">Лимиты по категориям</h3>
-        <span class="num" style="font-size:12px; color:${unallocated < 0 ? 'var(--coral)' : 'var(--text-secondary)'};">
-          ${unallocated >= 0 ? `Запас ${formatMoney(unallocated, cur)}` : `Перебор ${formatMoney(Math.abs(unallocated), cur)}`}
+    <section class="surface surface-tight">
+      <div class="section-header">
+        <h2 class="section-title">Лимиты по категориям</h2>
+        <span class="num" style="font-size:12px; color:${unallocated < 0 ? 'var(--coral)' : 'var(--text-secondary)'}">
+          ${unallocated >= 0 ? `Запас ${formatMoney(unallocated)}` : `Перебор ${formatMoney(Math.abs(unallocated))}`}
         </span>
       </div>
-      <div class="list-stack">
-        ${m.categoryStats.map((c) => renderCategoryLimitRow(c, cur)).join('')}
+      <div class="clean-list">
+        ${m.categoryStats.map((c) => renderCategoryLimitRow(c)).join('')}
       </div>
-    </div>
+    </section>
 
-    <!-- Savings Goals -->
-    <div class="bento-card">
-      <div class="section-head">
-        <h3 class="section-label">Цели накоплений</h3>
-        <button class="text-btn" data-action="add-goal">+ Новая цель</button>
+    <section class="surface surface-tight">
+      <div class="section-header">
+        <h2 class="section-title">Цели накоплений</h2>
+        <button class="text-action" data-action="add-goal">+ Цель</button>
       </div>
       ${state.goals.length === 0 ? `
-        <div class="empty-state" style="padding:12px 0;">
-          <div class="empty-desc">Добавьте финансовую цель, чтобы отслеживать прогресс.</div>
-        </div>
+        <div class="empty-state">Создайте цель, чтобы видеть прогресс накоплений.</div>
       ` : `
-        <div class="list-stack">
+        <div class="clean-list">
           ${state.goals.map((g) => {
             const pct = g.target > 0 ? Math.min(100, Math.round((g.saved / g.target) * 100)) : 0;
             return `
-              <div class="limit-row" data-action="edit-goal" data-id="${g.id}">
-                <div class="limit-row-top">
-                  <div class="limit-cat">
-                    <span class="status-dot" style="background:var(--tangerine)"></span>
-                    <span>${esc(g.name)}</span>
-                  </div>
-                  <span class="limit-nums num"><strong>${formatMoney(g.saved, cur)}</strong> / ${formatMoney(g.target, cur)}</span>
+              <div class="limit-item" data-action="edit-goal" data-id="${g.id}">
+                <div class="limit-top">
+                  <span class="limit-name">${esc(g.name)}</span>
+                  <span class="limit-nums num"><strong>${formatMoney(g.saved)}</strong> / ${formatMoney(g.target)}</span>
                 </div>
-                <div class="thin-track">
-                  <div class="thin-fill" style="width:${pct}%; background:var(--tangerine);"></div>
-                </div>
-                <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted);">
-                  <span>Осталось ${formatMoney(Math.max(0, g.target - g.saved), cur)}</span>
-                  <span class="num">${pct}%</span>
+                <div class="progress-line">
+                  <div class="progress-line-fill" style="width:${pct}%; background:var(--amber);"></div>
                 </div>
               </div>
             `;
           }).join('')}
         </div>
       `}
-    </div>
+    </section>
   `;
 }
 
 // =========================================================================
-// TAB 3: ANALYTICS (Reference 2 Precision Fintech Statistics Style)
+// TAB 3: ANALYTICS (Clean precision charts, zero dots)
 // =========================================================================
 function renderAnalyticsTab(m) {
-  const cur = state.settings.currency;
-  const ring = renderSegmentedRing(m.categoryStats, m.actualExpense);
-  const ratio = renderRatioPie(
-    m.incomeBase,
-    m.actualExpense + m.totalFixedBills,
-    analyticsMode === 'forecast' ? Math.max(0, m.projectedTotalSavings) : m.actualSaved
-  );
+  const isForecast = analyticsMode === 'forecast';
+  const mainVal = isForecast ? m.projectedEndBalance : m.flexibleRemaining;
+  const mainLabel = isForecast ? 'Прогноз свободного остатка' : 'Свободный остаток';
 
-  const balanceDisplay = analyticsMode === 'forecast' ? m.projectedEndBalance : m.flexibleRemaining;
-  const balanceTitle = analyticsMode === 'forecast' ? 'ПРОГНОЗ ОСТАТКА' : 'СВОБОДНЫЙ ОСТАТОК';
+  const totalOut = m.actualExpense + m.totalFixedBills;
+  const savedVal = isForecast ? Math.max(0, m.projectedTotalSavings) : m.actualSaved;
+  const ratioTotal = Math.max(1, m.incomeBase + totalOut + savedVal);
+  const incShare = Math.round((m.incomeBase / ratioTotal) * 100);
+  const expShare = Math.round((totalOut / ratioTotal) * 100);
+  const savShare = Math.max(0, 100 - incShare - expShare);
 
-  const splineStroke = analyticsMode === 'forecast' ? '#8ED1FC' : '#D4FF52';
-  const splineHighlightVal = analyticsMode === 'forecast'
-    ? formatMoney(Math.max(0, m.projectedTotalSavings), cur)
-    : formatMoney(m.actualExpense, cur);
-  const splineLabel = analyticsMode === 'forecast' ? 'К накоплению' : 'Траты за период';
+  const splineStroke = isForecast ? '#8ED1FC' : '#D4FF52';
+  const splineBadgeVal = isForecast ? formatMoney(Math.max(0, m.projectedTotalSavings)) : formatMoney(m.actualExpense);
+  const splineTitle = isForecast ? 'Прогноз накоплений' : `Траты за ${formatMonthNameOnly(m.monthKey).toLowerCase()}`;
 
   const topLeaks = m.categoryStats
     .filter((c) => c.spent > 0)
@@ -483,107 +380,92 @@ function renderAnalyticsTab(m) {
     .slice(0, 3);
 
   return `
-    <!-- Balance Summary Card (Reference 2 Top Card) -->
-    <div class="balance-card">
-      <div class="balance-card-top">
-        <span class="balance-brand">${balanceTitle}</span>
-        <div class="balance-amount num">
-          <span class="unit">${cur}</span>${formatNumber(balanceDisplay)}
-        </div>
-      </div>
-      <div style="font-size:12.5px; color:var(--text-muted); margin-top:4px;">
-        ${formatMonthTitle(m.monthKey)} · ср. трата ${formatMoney(m.avgDailySpend, cur)}/день
-      </div>
-      <div class="balance-card-meta">
-        <span>Доход <strong>${formatMoney(m.incomeBase, cur)}</strong></span>
-        <span>Расходы <strong>${formatMoney(m.actualExpense + m.totalFixedBills, cur)}</strong></span>
-      </div>
-    </div>
-
-    <!-- Reference 2 Pill Controls Row -->
-    <div class="controls-row">
-      <div class="status-pill" data-action="goto-tab" data-tab="transactions">
-        <span class="status-dot" style="background:var(--coral);"></span>
-        <span>Расходы</span>
-      </div>
+    <div class="toggle-row">
+      <span style="font-size:13px; color:var(--text-secondary);">${formatMonthNameOnly(m.monthKey)}</span>
       <div class="pill-toggle">
-        <button class="pill-toggle-btn ${analyticsMode === 'month' ? 'active' : ''}" data-action="analytics-mode" data-val="month">Факт</button>
-        <button class="pill-toggle-btn ${analyticsMode === 'forecast' ? 'active' : ''}" data-action="analytics-mode" data-val="forecast">Прогноз</button>
+        <button class="pill-toggle-btn ${!isForecast ? 'active' : ''}" data-action="analytics-mode" data-val="month">Факт</button>
+        <button class="pill-toggle-btn ${isForecast ? 'active' : ''}" data-action="analytics-mode" data-val="forecast">Прогноз</button>
       </div>
     </div>
 
-    <!-- Dual Side-by-Side Charts (Reference 2 Core Section) -->
-    <div class="bento-card">
-      <div class="charts-duo">
-        <div class="chart-col">
-          ${ring.chartHtml}
-          ${ring.legendHtml}
+    <section class="surface">
+      <div class="hero-top">
+        <span>${mainLabel}</span>
+        <span>Ср. трата ${formatMoney(m.avgDailySpend)}/день</span>
+      </div>
+      <div class="hero-number num" style="font-size:34px; color:${mainVal < 0 ? 'var(--coral)' : 'var(--text-primary)'}">
+        ${formatNumber(mainVal)}<span class="unit">${CURRENCY}</span>
+      </div>
+      <div class="stacked-bar">
+        <div class="stacked-seg" style="width:${incShare}%; background:var(--lime);"></div>
+        <div class="stacked-seg" style="width:${expShare}%; background:var(--coral);"></div>
+        <div class="stacked-seg" style="width:${savShare}%; background:var(--amber);"></div>
+      </div>
+      <div class="ratio-stats">
+        <div>
+          <div class="stat-label">Доходы</div>
+          <div class="stat-val num">${formatMoney(m.incomeBase)}</div>
         </div>
-        <div class="chart-col">
-          <div style="font-size:15px; font-weight:600; align-self:flex-start; margin-bottom:-10px;">
-            ${formatMonthNameOnly(m.monthKey)}
-          </div>
-          ${ratio.chartHtml}
-          ${ratio.legendHtml}
+        <div>
+          <div class="stat-label">Все расходы</div>
+          <div class="stat-val num">${formatMoney(totalOut)}</div>
+        </div>
+        <div>
+          <div class="stat-label">Копилка</div>
+          <div class="stat-val num">${formatMoney(savedVal)}</div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- Smooth Glowing Wave Spline (Reference 2 Bottom Section) -->
-    <div class="bento-card spline-card">
-      <div class="spline-head">
-        <div class="status-pill" style="padding:6px 12px;">
-          <span class="status-dot" style="background:${splineStroke};"></span>
-          <span>${splineLabel}</span>
-        </div>
-        <div class="spline-right">
-          <span>${formatMonthNameOnly(m.monthKey)}</span>
-          <span class="lime-pill num" style="${analyticsMode === 'forecast' ? 'background:var(--sky);' : ''}">${splineHighlightVal}</span>
-        </div>
+    <section class="surface surface-tight">
+      <div class="section-header">
+        <h2 class="section-title">Структура расходов</h2>
+        <span class="num" style="font-size:13px; font-weight:600;">${formatMoney(m.actualExpense)}</span>
+      </div>
+      ${renderSegmentedRing(m.categoryStats, m.actualExpense)}
+    </section>
+
+    <section class="surface surface-tight">
+      <div class="section-header" style="margin-bottom:14px;">
+        <h2 class="section-title">${splineTitle}</h2>
+        <span class="lime-badge num" style="${isForecast ? 'background:var(--sky); color:#0A0A0C;' : ''}">${splineBadgeVal}</span>
       </div>
       ${renderSplineWave(m.splineBuckets, m.splineLabels, splineStroke)}
-    </div>
+    </section>
 
-    <!-- Where to Save (Minimalist List) -->
-    <div class="bento-card">
-      <div class="section-head">
-        <h3 class="section-label">Потенциал экономии (−15%)</h3>
-        <span class="num" style="font-size:12px; color:var(--text-secondary);">
-          Норма сбережений ${m.incomeBase > 0 ? Math.max(0, Math.round((m.projectedTotalSavings / m.incomeBase) * 100)) : 0}%
-        </span>
+    <section class="surface surface-tight">
+      <div class="section-header">
+        <h2 class="section-title">Где можно сэкономить (−15%)</h2>
       </div>
       ${topLeaks.length === 0 ? `
-        <div class="empty-state" style="padding:10px 0;">
-          <div class="empty-desc">Недостаточно данных за этот месяц.</div>
-        </div>
+        <div class="empty-state">Недостаточно данных за этот месяц.</div>
       ` : `
-        <div class="list-stack">
+        <div class="clean-list">
           ${topLeaks.map((c) => {
-            const cut15 = Math.round((c.spent * 0.15) / 100) * 100;
+            const cut15 = Math.round((c.spent * 0.15) * 10) / 10;
             return `
-              <div class="flat-row">
-                <div class="row-left">
-                  <div class="cat-glyph"><span class="cat-dot-lg" style="background:${c.color}"></span></div>
-                  <div class="row-info">
+              <div class="clean-row">
+                <div class="row-main">
+                  <span class="row-bar" style="background:${c.color}"></span>
+                  <div class="row-text">
                     <div class="row-title">${esc(c.name)}</div>
-                    <div class="row-sub">Можно сохранить ≈ ${formatMoney(cut15, cur)}</div>
+                    <div class="row-sub">Экономия ≈ ${formatMoney(cut15)}</div>
                   </div>
                 </div>
-                <div class="row-amount num">${formatMoney(c.spent, cur)}</div>
+                <div class="row-amount num">${formatMoney(c.spent)}</div>
               </div>
             `;
           }).join('')}
         </div>
       `}
-    </div>
+    </section>
   `;
 }
 
 // =========================================================================
-// TAB 4: TRANSACTIONS
+// TAB 4: TRANSACTIONS (History)
 // =========================================================================
 function renderTransactionsTab(m) {
-  const cur = state.settings.currency;
   const q = txSearchQuery.trim().toLowerCase();
 
   const filtered = m.monthTxs.filter((tx) => {
@@ -607,22 +489,21 @@ function renderTransactionsTab(m) {
   let listHtml = '';
   if (filtered.length === 0) {
     listHtml = `
-      <div class="bento-card empty-state">
-        <div class="empty-title">Операций не найдено</div>
-        <div class="empty-desc">Измените фильтр или добавьте новую запись.</div>
-      </div>
+      <div class="surface empty-state">Операций не найдено.</div>
     `;
   } else {
     for (const [date, items] of groups.entries()) {
       const dayExpense = items.filter((i) => i.type === 'expense').reduce((s, i) => s + Number(i.amount), 0);
       listHtml += `
-        <div class="date-group-row">
+        <div class="date-heading">
           <span>${formatShortDate(date)}</span>
-          ${dayExpense > 0 ? `<span class="num">−${formatMoney(dayExpense, cur)}</span>` : ''}
+          ${dayExpense > 0 ? `<span class="num">−${formatMoney(dayExpense)}</span>` : ''}
         </div>
-        <div class="list-stack">
-          ${items.map((tx) => renderTxRow(tx, cur)).join('')}
-        </div>
+        <section class="surface surface-tight">
+          <div class="clean-list">
+            ${items.map((tx) => renderTxRow(tx)).join('')}
+          </div>
+        </section>
       `;
     }
   }
@@ -637,7 +518,7 @@ function renderTransactionsTab(m) {
     </div>
 
     <div class="search-box">
-      ${SVG.search}
+      ${SVG_SEARCH}
       <input class="search-input" id="tx-search-input" type="search" placeholder="Поиск по заметке или категории" value="${esc(txSearchQuery)}" />
     </div>
 
@@ -645,7 +526,6 @@ function renderTransactionsTab(m) {
       <button class="chip ${txFilterCategory === 'all' ? 'active' : ''}" data-action="tx-filter-cat" data-val="all">Все</button>
       ${filterCats.map((c) => `
         <button class="chip ${txFilterCategory === c.id ? 'active' : ''}" data-action="tx-filter-cat" data-val="${c.id}">
-          <span class="status-dot" style="background:${c.color}; width:6px; height:6px;"></span>
           ${esc(c.name)}
         </button>
       `).join('')}
@@ -658,60 +538,48 @@ function renderTransactionsTab(m) {
 // =========================================================================
 // SHARED ROWS
 // =========================================================================
-function renderCategoryLimitRow(c, cur) {
+function renderCategoryLimitRow(c) {
   const fillClass = c.status === 'danger' ? 'danger' : c.status === 'warn' ? 'warn' : '';
   const widthPct = c.limit > 0 ? Math.min(100, c.pct) : (c.spent > 0 ? 100 : 0);
-  const subLabel = c.limit > 0
-    ? (c.remaining >= 0 ? `Осталось ${formatMoney(c.remaining, cur)}` : `Перерасход ${formatMoney(Math.abs(c.remaining), cur)}`)
-    : 'Без лимита';
 
   return `
-    <div class="limit-row" data-action="edit-cat-limit" data-id="${c.id}">
-      <div class="limit-row-top">
-        <div class="limit-cat">
-          <span class="status-dot" style="background:${c.color}"></span>
-          <span>${esc(c.name)}</span>
-        </div>
-        <div class="limit-nums num">
-          <strong>${formatMoney(c.spent, cur)}</strong>${c.limit > 0 ? ` / ${formatMoney(c.limit, cur)}` : ''}
-        </div>
+    <div class="limit-item" data-action="edit-cat-limit" data-id="${c.id}">
+      <div class="limit-top">
+        <span class="limit-name">${esc(c.name)}</span>
+        <span class="limit-nums num">
+          <strong>${formatMoney(c.spent)}</strong>${c.limit > 0 ? ` / ${formatMoney(c.limit)}` : ''}
+        </span>
       </div>
-      <div class="thin-track">
-        <div class="thin-fill ${fillClass}" style="width:${widthPct}%; ${!fillClass ? `background:${c.color};` : ''}"></div>
-      </div>
-      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:${c.status === 'danger' ? 'var(--coral)' : 'var(--text-muted)'};">
-        <span>${subLabel}</span>
-        ${c.limit > 0 ? `<span class="num">${c.pct}%</span>` : ''}
+      <div class="progress-line">
+        <div class="progress-line-fill ${fillClass}" style="width:${widthPct}%; ${!fillClass ? `background:${c.color};` : ''}"></div>
       </div>
     </div>
   `;
 }
 
-function renderTxRow(tx, cur) {
+function renderTxRow(tx) {
   const cat = getCategoryById(tx.categoryId);
   const goal = tx.goalId ? state.goals.find((g) => g.id === tx.goalId) : null;
   const title = tx.note?.trim() || (goal ? goal.name : cat.name);
-  const subtitle = `${cat.name} · ${formatShortDate(tx.date)}`;
-  const prefix = tx.type === 'income' ? '+' : tx.type === 'saving' ? '→ ' : '−';
+  const subtitle = `${cat.name}, ${formatShortDate(tx.date)}`;
+  const prefix = tx.type === 'income' ? '+' : tx.type === 'saving' ? '' : '−';
 
   return `
-    <div class="flat-row clickable" data-action="edit-tx" data-id="${tx.id}">
-      <div class="row-left">
-        <div class="cat-glyph">
-          <span class="cat-dot-lg" style="background:${cat.color}"></span>
-        </div>
-        <div class="row-info">
+    <div class="clean-row clickable" data-action="edit-tx" data-id="${tx.id}">
+      <div class="row-main">
+        <span class="row-bar" style="background:${cat.color}"></span>
+        <div class="row-text">
           <div class="row-title">${esc(title)}</div>
           <div class="row-sub">${esc(subtitle)}</div>
         </div>
       </div>
-      <div class="row-amount ${tx.type} num">${prefix}${formatMoney(tx.amount, cur)}</div>
+      <div class="row-amount ${tx.type} num">${prefix}${formatMoney(tx.amount)}</div>
     </div>
   `;
 }
 
 // =========================================================================
-// BOTTOM SHEETS
+// SHEETS
 // =========================================================================
 function openTxSheet({ type = 'expense', tx = null } = {}) {
   const isEdit = Boolean(tx);
@@ -738,7 +606,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
           <select class="select" id="tx-goal">
             ${state.goals.length === 0
               ? '<option value="">Общая копилка</option>'
-              : state.goals.map((g) => `<option value="${g.id}" ${g.id === selectedGoalId ? 'selected' : ''}>${esc(g.name)} (${formatMoney(g.saved, state.settings.currency)})</option>`).join('')
+              : state.goals.map((g) => `<option value="${g.id}" ${g.id === selectedGoalId ? 'selected' : ''}>${esc(g.name)} (${formatMoney(g.saved)})</option>`).join('')
             }
           </select>
         </div>
@@ -749,8 +617,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
           <div class="cat-grid">
             ${cats.map((c) => `
               <button type="button" class="cat-tile ${c.id === selectedCatId ? 'active' : ''}" data-pick-cat="${c.id}">
-                <span class="status-dot" style="background:${c.color}"></span>
-                <span>${esc(c.name)}</span>
+                ${esc(c.name)}
               </button>
             `).join('')}
           </div>
@@ -766,8 +633,8 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
 
       <form id="tx-form" style="display:flex; flex-direction:column; gap:14px;">
         <div class="field">
-          <label class="field-label">Сумма (${state.settings.currency})</label>
-          <input class="input amount-input num" id="tx-amount" type="number" inputmode="decimal" step="any" min="1" placeholder="0" value="${tx ? tx.amount : ''}" required autofocus />
+          <label class="field-label">Сумма (${CURRENCY})</label>
+          <input class="input amount-input num" id="tx-amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0" value="${tx ? tx.amount : ''}" required autofocus />
         </div>
 
         ${catOrGoalBlock}
@@ -805,7 +672,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
 
     document.getElementById('tx-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const amount = Number(document.getElementById('tx-amount').value);
+      const amount = Math.round((Number(document.getElementById('tx-amount').value) || 0) * 100) / 100;
       const date = document.getElementById('tx-date').value;
       const note = document.getElementById('tx-note').value.trim();
       const goalEl = document.getElementById('tx-goal');
@@ -815,7 +682,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
       if (isEdit) {
         if (tx.type === 'saving' && tx.goalId) {
           const oldGoal = state.goals.find((g) => g.id === tx.goalId);
-          if (oldGoal) oldGoal.saved = Math.max(0, (oldGoal.saved || 0) - Number(tx.amount));
+          if (oldGoal) oldGoal.saved = Math.max(0, Math.round(((oldGoal.saved || 0) - Number(tx.amount)) * 100) / 100);
         }
         tx.type = activeType;
         tx.amount = amount;
@@ -825,7 +692,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
         tx.note = note;
         if (tx.type === 'saving' && tx.goalId) {
           const newGoal = state.goals.find((g) => g.id === tx.goalId);
-          if (newGoal) newGoal.saved = (newGoal.saved || 0) + amount;
+          if (newGoal) newGoal.saved = Math.round(((newGoal.saved || 0) + amount) * 100) / 100;
         }
         showToast('Сохранено');
       } else {
@@ -840,10 +707,10 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
         });
         if (activeType === 'saving' && goalId) {
           const g = state.goals.find((x) => x.id === goalId);
-          if (g) g.saved = (g.saved || 0) + amount;
+          if (g) g.saved = Math.round(((g.saved || 0) + amount) * 100) / 100;
         }
         state.isDemo = false;
-        showToast(activeType === 'saving' ? 'Отложено в копилку' : 'Операция добавлена');
+        showToast(activeType === 'saving' ? 'Отложено в копилку' : 'Добавлено');
       }
 
       closeSheet();
@@ -855,7 +722,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
       delBtn.addEventListener('click', () => {
         if (tx.type === 'saving' && tx.goalId) {
           const g = state.goals.find((x) => x.id === tx.goalId);
-          if (g) g.saved = Math.max(0, (g.saved || 0) - Number(tx.amount));
+          if (g) g.saved = Math.max(0, Math.round(((g.saved || 0) - Number(tx.amount)) * 100) / 100);
         }
         state.transactions = state.transactions.filter((x) => x.id !== tx.id);
         closeSheet();
@@ -870,18 +737,17 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
 
 function openMonthCoreSheet() {
   const plan = ensureMonthPlan(state, currentMonthKey);
-  const cur = state.settings.currency;
 
   openSheet(formatMonthTitle(currentMonthKey), `
     <form id="core-plan-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="field">
-        <label class="field-label">Плановый доход (${cur})</label>
-        <input class="input amount-input num" id="plan-income" type="number" inputmode="decimal" min="0" value="${plan.plannedIncome || ''}" placeholder="100000" required />
+        <label class="field-label">Плановый доход (${CURRENCY})</label>
+        <input class="input amount-input num" id="plan-income" type="number" inputmode="decimal" step="0.01" min="0" value="${plan.plannedIncome || ''}" placeholder="3000" required />
       </div>
       <div class="field">
-        <label class="field-label">Цель в копилку (${cur})</label>
-        <input class="input num" id="plan-savings" type="number" inputmode="decimal" min="0" value="${plan.savingsTarget || ''}" placeholder="20000" />
-        <div class="chip-row" style="margin-top:6px;">
+        <label class="field-label">Цель в копилку (${CURRENCY})</label>
+        <input class="input num" id="plan-savings" type="number" inputmode="decimal" step="0.01" min="0" value="${plan.savingsTarget || ''}" placeholder="600" />
+        <div class="chip-row" style="margin-top:4px;">
           <button type="button" class="chip" data-save-pct="10">10%</button>
           <button type="button" class="chip" data-save-pct="20">20%</button>
           <button type="button" class="chip" data-save-pct="30">30%</button>
@@ -895,7 +761,7 @@ function openMonthCoreSheet() {
     btn.addEventListener('click', () => {
       const inc = Number(document.getElementById('plan-income').value) || 0;
       const pct = Number(btn.dataset.savePct);
-      document.getElementById('plan-savings').value = Math.round((inc * pct / 100) / 500) * 500;
+      document.getElementById('plan-savings').value = Math.round((inc * pct / 100) / 10) * 10;
     });
   });
 
@@ -918,12 +784,12 @@ function openBillSheet(bill = null) {
     <form id="bill-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="field">
         <label class="field-label">Название</label>
-        <input class="input" id="bill-name" type="text" placeholder="Аренда, ЖКХ, подписка" value="${esc(bill?.name || '')}" required />
+        <input class="input" id="bill-name" type="text" placeholder="Аренда, коммуналка, связь" value="${esc(bill?.name || '')}" required />
       </div>
       <div class="btn-row">
         <div class="field">
-          <label class="field-label">Сумма (${state.settings.currency})</label>
-          <input class="input num" id="bill-amount" type="number" inputmode="decimal" min="1" value="${bill?.amount || ''}" required />
+          <label class="field-label">Сумма (${CURRENCY})</label>
+          <input class="input num" id="bill-amount" type="number" inputmode="decimal" step="0.01" min="0.01" value="${bill?.amount || ''}" required />
         </div>
         <div class="field">
           <label class="field-label">День оплаты</label>
@@ -972,12 +838,12 @@ function openCategoryLimitSheet(catId) {
   const plan = ensureMonthPlan(state, currentMonthKey);
   const currentLimit = plan.categoryLimits[catId] || '';
 
-  openSheet(`Лимит · ${cat.name}`, `
+  openSheet(`Лимит — ${cat.name}`, `
     <form id="cat-limit-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="field">
-        <label class="field-label">Месячный лимит (${state.settings.currency})</label>
-        <input class="input amount-input num" id="cat-limit-val" type="number" inputmode="decimal" min="0" value="${currentLimit}" placeholder="0" autofocus />
-        <span style="font-size:12px; color:var(--text-muted);">Оставьте 0, чтобы убрать лимит.</span>
+        <label class="field-label">Лимит на месяц (${CURRENCY})</label>
+        <input class="input amount-input num" id="cat-limit-val" type="number" inputmode="decimal" step="0.01" min="0" value="${currentLimit}" placeholder="0" autofocus />
+        <span style="font-size:12px; color:var(--text-muted);">Укажите 0, чтобы убрать лимит.</span>
       </div>
       <button class="btn btn-primary" type="submit">Сохранить</button>
     </form>
@@ -988,7 +854,7 @@ function openCategoryLimitSheet(catId) {
     const val = Math.max(0, Number(document.getElementById('cat-limit-val').value) || 0);
     plan.categoryLimits[catId] = val;
     closeSheet();
-    showToast(`Лимит «${cat.name}» сохранён`);
+    showToast('Лимит сохранён');
     persistAndRender();
   });
 }
@@ -999,17 +865,17 @@ function openGoalSheet(goal = null) {
   openSheet(isEdit ? 'Цель накоплений' : 'Новая цель', `
     <form id="goal-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="field">
-        <label class="field-label">Название цели</label>
+        <label class="field-label">Название</label>
         <input class="input" id="goal-name" type="text" placeholder="Подушка безопасности, отпуск" value="${esc(goal?.name || '')}" required />
       </div>
       <div class="btn-row">
         <div class="field">
-          <label class="field-label">Цель (${state.settings.currency})</label>
-          <input class="input num" id="goal-target" type="number" inputmode="decimal" min="1" value="${goal?.target || ''}" required />
+          <label class="field-label">Цель (${CURRENCY})</label>
+          <input class="input num" id="goal-target" type="number" inputmode="decimal" step="0.01" min="1" value="${goal?.target || ''}" required />
         </div>
         <div class="field">
-          <label class="field-label">Отложено</label>
-          <input class="input num" id="goal-saved" type="number" inputmode="decimal" min="0" value="${goal?.saved ?? 0}" />
+          <label class="field-label">Отложено (${CURRENCY})</label>
+          <input class="input num" id="goal-saved" type="number" inputmode="decimal" step="0.01" min="0" value="${goal?.saved ?? 0}" />
         </div>
       </div>
       <button class="btn btn-primary" type="submit">${isEdit ? 'Сохранить' : 'Создать цель'}</button>
@@ -1028,7 +894,7 @@ function openGoalSheet(goal = null) {
       goal.name = name;
       goal.target = target;
       goal.saved = saved;
-      showToast('Цель обновлена');
+      showToast('Обновлено');
     } else {
       state.goals.push({ id: uid('goal'), name, target, saved });
       showToast('Цель создана');
@@ -1042,19 +908,18 @@ function openGoalSheet(goal = null) {
     delBtn.addEventListener('click', () => {
       state.goals = state.goals.filter((g) => g.id !== goal.id);
       closeSheet();
-      showToast('Цель удалена');
+      showToast('Удалено');
       persistAndRender();
     });
   }
 }
 
 function openSettingsSheet() {
-  const currencies = ['₽', '$', '€', '₸', 'Br', '₴'];
   const isDark = state.settings.theme !== 'light';
 
   openSheet('Настройки', `
     <div class="field">
-      <label class="field-label">Оформление</label>
+      <label class="field-label">Тема</label>
       <div class="segmented" style="grid-template-columns:1fr 1fr;">
         <button type="button" class="seg-btn ${isDark ? 'active' : ''}" data-set-theme="dark">Тёмная</button>
         <button type="button" class="seg-btn ${!isDark ? 'active' : ''}" data-set-theme="light">Светлая</button>
@@ -1062,18 +927,7 @@ function openSettingsSheet() {
     </div>
 
     <div class="field">
-      <label class="field-label">Валюта</label>
-      <div class="chip-row">
-        ${currencies.map((c) => `
-          <button type="button" class="chip ${state.settings.currency === c ? 'active' : ''}" data-set-cur="${c}" style="min-width:44px; justify-content:center;">
-            ${c}
-          </button>
-        `).join('')}
-      </div>
-    </div>
-
-    <div class="field">
-      <label class="field-label">Резервная копия (хранится локально)</label>
+      <label class="field-label">Резервная копия (данные хранятся на устройстве)</label>
       <div class="btn-row">
         <button type="button" class="btn btn-secondary" id="btn-export-json">Экспорт JSON</button>
         <button type="button" class="btn btn-secondary" id="btn-import-json">Импорт JSON</button>
@@ -1081,9 +935,9 @@ function openSettingsSheet() {
     </div>
 
     <div class="field">
-      <label class="field-label">Данные</label>
+      <label class="field-label">Управление данными</label>
       <div class="btn-row">
-        <button type="button" class="btn btn-secondary" id="btn-load-demo">Демо-данные</button>
+        <button type="button" class="btn btn-secondary" id="btn-load-demo">Демо (BYN)</button>
         <button type="button" class="btn btn-danger" id="btn-wipe-all">Очистить всё</button>
       </div>
     </div>
@@ -1092,14 +946,6 @@ function openSettingsSheet() {
   sheetBody.querySelectorAll('[data-set-theme]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.settings.theme = btn.dataset.setTheme;
-      persistAndRender();
-      openSettingsSheet();
-    });
-  });
-
-  sheetBody.querySelectorAll('[data-set-cur]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.settings.currency = btn.dataset.setCur;
       persistAndRender();
       openSettingsSheet();
     });
@@ -1118,7 +964,7 @@ function openSettingsSheet() {
     state = createDemoState();
     currentMonthKey = getMonthKey(new Date());
     closeSheet();
-    showToast('Загружены демо-данные');
+    showToast('Загружен пример в BYN');
     persistAndRender();
   });
 
@@ -1154,7 +1000,7 @@ document.getElementById('btn-month-label').addEventListener('click', () => {
 document.getElementById('btn-open-settings').addEventListener('click', openSettingsSheet);
 document.getElementById('btn-quick-add').addEventListener('click', () => openTxSheet({ type: 'expense' }));
 
-document.querySelectorAll('.dock-btn').forEach((btn) => {
+document.querySelectorAll('.dock-item').forEach((btn) => {
   btn.addEventListener('click', () => {
     activeTab = btn.dataset.tab;
     render();
@@ -1227,23 +1073,16 @@ mainEl.addEventListener('click', (e) => {
   } else if (action === 'apply-preset') {
     const plan = ensureMonthPlan(state, currentMonthKey);
     if (!plan.plannedIncome || plan.plannedIncome <= 0) {
-      showToast('Сначала укажите плановый доход');
+      showToast('Сначала укажите доход');
       openMonthCoreSheet();
       return;
     }
     const fixedTotal = plan.fixedBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
-    if (target.dataset.mode === 'saver') {
-      const saveTarget = Math.round((plan.plannedIncome * 0.30) / 500) * 500;
-      const auto = build503020Limits(plan.plannedIncome - (saveTarget - Math.round(plan.plannedIncome * 0.20)), fixedTotal);
-      plan.savingsTarget = saveTarget;
-      plan.categoryLimits = auto.categoryLimits;
-      showToast('Применён план экономии 30%');
-    } else {
-      const auto = build503020Limits(plan.plannedIncome, fixedTotal);
-      plan.savingsTarget = auto.savingsTarget;
-      plan.categoryLimits = auto.categoryLimits;
-      showToast('Применён автоплан 50/30/20');
-    }
+    const ratio = target.dataset.mode === 'saver' ? 0.30 : 0.20;
+    const auto = build503020Limits(plan.plannedIncome, fixedTotal, ratio);
+    plan.savingsTarget = auto.savingsTarget;
+    plan.categoryLimits = auto.categoryLimits;
+    showToast(target.dataset.mode === 'saver' ? 'Применён план экономии 30%' : 'Применён план 50/30/20');
     persistAndRender();
   } else if (action === 'add-goal') {
     openGoalSheet();

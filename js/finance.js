@@ -1,4 +1,4 @@
-import { formatDateISO, getMonthKey } from './storage.js';
+import { CURRENCY, formatDateISO, getMonthKey } from './storage.js';
 
 const MONTH_NAMES = [
   'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -33,18 +33,26 @@ export function getDaysInMonth(monthKey) {
   return new Date(y, m, 0).getDate();
 }
 
+/**
+ * Formats BYN cleanly: keeps kopecks (e.g. 9,50) when present, omits ,00 for whole sums (e.g. 1 050).
+ */
 export function formatNumber(amount) {
-  const rounded = Math.round(amount || 0);
-  const abs = Math.abs(rounded).toLocaleString('ru-RU');
-  return rounded < 0 ? `−${abs}` : abs;
+  const num = Number(amount) || 0;
+  const rounded = Math.round(num * 100) / 100;
+  const hasCents = Math.abs(rounded % 1) > 0.001;
+  const absFormatted = Math.abs(rounded).toLocaleString('ru-RU', {
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0
+  });
+  return rounded < 0 ? `−${absFormatted}` : absFormatted;
 }
 
-export function formatMoney(amount, currency = '₽', showSign = false) {
-  const rounded = Math.round(amount || 0);
-  const abs = Math.abs(rounded).toLocaleString('ru-RU');
-  if (rounded < 0) return `−${abs} ${currency}`;
-  if (showSign && rounded > 0) return `+${abs} ${currency}`;
-  return `${abs} ${currency}`;
+export function formatMoney(amount, showSign = false) {
+  const num = Math.round((Number(amount) || 0) * 100) / 100;
+  const text = formatNumber(Math.abs(num));
+  if (num < 0) return `−${text} ${CURRENCY}`;
+  if (showSign && num > 0) return `+${text} ${CURRENCY}`;
+  return `${text} ${CURRENCY}`;
 }
 
 export function formatShortDate(isoDate) {
@@ -187,22 +195,11 @@ export function computeMonthMetrics(state, monthKey) {
   const plannedSavingsRate = incomeBase > 0 ? Math.round((savingsTarget / incomeBase) * 100) : 0;
   const actualSavingsProgress = savingsTarget > 0 ? Math.min(100, Math.round((actualSaved / savingsTarget) * 100)) : 0;
 
-  // Discipline days count (elapsed days where spend <= daily norm)
-  const normPerDay = flexibleBudget / totalDays;
-  let disciplinedDays = 0;
-  for (let i = 0; i < daysElapsed; i++) {
-    if (spentByDay[i] <= normPerDay) disciplinedDays++;
-  }
-
-  const todayDay = today.getDate();
   const upcomingBills = fixedBills
     .filter((b) => !b.paid)
     .sort((a, b) => (a.day || 31) - (b.day || 31));
-  const urgentBills = mode === 'current'
-    ? upcomingBills.filter((b) => (b.day || 31) <= todayDay + 5)
-    : [];
 
-  // Weekly buckets for smooth spline chart (6 intervals across the month)
+  // 6 intervals across the month for smooth trend wave
   const buckets = [];
   const bucketLabels = [];
   const bucketCount = 6;
@@ -216,25 +213,12 @@ export function computeMonthMetrics(state, monthKey) {
     bucketLabels.push(`${start + 1} ${formatMonthShort(monthKey).toLowerCase()}`);
   }
 
-  const advisor = buildAdvisorInsight({
-    mode,
-    incomeBase,
-    dailyAllowance,
-    safeTodayLeft,
-    projectedEndBalance,
-    categoryStats,
-    urgentBills,
-    savingsTarget,
-    currency: state.settings.currency
-  });
-
   return {
     monthKey,
     mode,
     totalDays,
     daysElapsed,
     daysRemaining,
-    disciplinedDays,
     plan,
     monthTxs,
     plannedIncome,
@@ -250,7 +234,6 @@ export function computeMonthMetrics(state, monthKey) {
     paidFixedBills,
     unpaidFixedBills,
     upcomingBills,
-    urgentBills,
     flexibleBudget,
     actualExpense,
     flexibleRemaining,
@@ -265,90 +248,31 @@ export function computeMonthMetrics(state, monthKey) {
     categoryStats,
     spentByDay,
     splineBuckets: buckets,
-    splineLabels: bucketLabels,
-    advisor
+    splineLabels: bucketLabels
   };
 }
 
-function buildAdvisorInsight(m) {
-  const cur = m.currency;
-
-  if (m.incomeBase <= 0) {
-    return {
-      tone: 'warn',
-      title: 'Задайте план на месяц',
-      text: 'Укажите доход и обязательные платежи, чтобы рассчитать лимит на день.'
-    };
-  }
-
-  const overspentCats = m.categoryStats.filter((c) => c.limit > 0 && c.spent > c.limit);
-  if (overspentCats.length > 0) {
-    const worst = overspentCats.sort((a, b) => (b.spent - b.limit) - (a.spent - a.limit))[0];
-    return {
-      tone: 'danger',
-      title: `Превышен лимит — ${worst.name}`,
-      text: `Перерасход ${formatMoney(worst.spent - worst.limit, cur)}. Снизьте траты в этой категории.`
-    };
-  }
-
-  if (m.mode === 'current' && m.safeTodayLeft < 0) {
-    return {
-      tone: 'warn',
-      title: 'Дневная норма превышена',
-      text: `Сверх лимита на ${formatMoney(Math.abs(m.safeTodayLeft), cur)}. Завтра норма пересчитается автоматически.`
-    };
-  }
-
-  if (m.urgentBills.length > 0) {
-    const nextBill = m.urgentBills[0];
-    return {
-      tone: 'warn',
-      title: `Скоро платёж — ${nextBill.name}`,
-      text: `${formatMoney(nextBill.amount, cur)} до ${nextBill.day}-го числа. Сумма уже зарезервирована.`
-    };
-  }
-
-  if (m.projectedEndBalance > 0 && m.mode === 'current') {
-    return {
-      tone: 'ok',
-      title: 'Темп лучше плана',
-      text: `К концу месяца останется ещё +${formatMoney(m.projectedEndBalance, cur)} сверх цели копилки.`
-    };
-  }
-
-  if (m.projectedEndBalance < 0 && m.mode === 'current') {
-    return {
-      tone: 'warn',
-      title: 'Расходы выше темпа',
-      text: `Держитесь лимита ${formatMoney(Math.max(0, m.dailyAllowance), cur)}/день, чтобы не уйти в минус.`
-    };
-  }
-
-  return {
-    tone: 'ok',
-    title: 'Бюджет в норме',
-    text: `В копилку заложено ${formatMoney(m.savingsTarget, cur)} на этот месяц.`
-  };
-}
-
-export function build503020Limits(plannedIncome, totalFixedBills) {
-  const savingsTarget = Math.round((plannedIncome * 0.20) / 500) * 500;
+/**
+ * Clean BYN rounding (to nearest 10 Br) for 50/30/20 auto-plan
+ */
+export function build503020Limits(plannedIncome, totalFixedBills, savingsRatio = 0.20) {
+  const savingsTarget = Math.round((plannedIncome * savingsRatio) / 10) * 10;
   const flexible = Math.max(0, plannedIncome - savingsTarget - totalFixedBills);
 
   const weights = {
-    groceries: 0.40,
+    groceries: 0.42,
     cafes: 0.12,
-    transport: 0.10,
+    transport: 0.09,
     shopping: 0.14,
-    health: 0.06,
-    leisure: 0.09,
-    home: 0.05,
+    health: 0.07,
+    leisure: 0.08,
+    home: 0.04,
     other: 0.04
   };
 
   const categoryLimits = {};
   for (const [catId, w] of Object.entries(weights)) {
-    categoryLimits[catId] = Math.max(0, Math.round((flexible * w) / 500) * 500);
+    categoryLimits[catId] = Math.max(0, Math.round((flexible * w) / 10) * 10);
   }
 
   return { savingsTarget, categoryLimits };

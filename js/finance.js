@@ -5,9 +5,21 @@ const MONTH_NAMES = [
   'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
 ];
 
+const MONTH_SHORT = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
+
 export function formatMonthTitle(monthKey) {
   const [y, m] = monthKey.split('-').map(Number);
   return `${MONTH_NAMES[m - 1]} ${y}`;
+}
+
+export function formatMonthNameOnly(monthKey) {
+  const [, m] = monthKey.split('-').map(Number);
+  return MONTH_NAMES[m - 1];
+}
+
+export function formatMonthShort(monthKey) {
+  const [, m] = monthKey.split('-').map(Number);
+  return MONTH_SHORT[m - 1];
 }
 
 export function shiftMonthKey(monthKey, delta) {
@@ -19,6 +31,12 @@ export function shiftMonthKey(monthKey, delta) {
 export function getDaysInMonth(monthKey) {
   const [y, m] = monthKey.split('-').map(Number);
   return new Date(y, m, 0).getDate();
+}
+
+export function formatNumber(amount) {
+  const rounded = Math.round(amount || 0);
+  const abs = Math.abs(rounded).toLocaleString('ru-RU');
+  return rounded < 0 ? `−${abs}` : abs;
 }
 
 export function formatMoney(amount, currency = '₽', showSign = false) {
@@ -37,7 +55,7 @@ export function formatShortDate(isoDate) {
 
   if (isoDate === today) return 'Сегодня';
   if (isoDate === yesterday) return 'Вчера';
-  const [y, m, d] = isoDate.split('-').map(Number);
+  const [, m, d] = isoDate.split('-').map(Number);
   const monthsGen = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
   return `${d} ${monthsGen[m - 1]}`;
 }
@@ -55,7 +73,7 @@ export function computeMonthMetrics(state, monthKey) {
   const todayISO = formatDateISO(today);
   const totalDays = getDaysInMonth(monthKey);
 
-  let mode = 'current'; // 'past' | 'current' | 'future'
+  let mode = 'current';
   let daysElapsed = totalDays;
   let daysRemaining = 0;
 
@@ -116,15 +134,12 @@ export function computeMonthMetrics(state, monthKey) {
   const plannedIncome = Number(plan.plannedIncome) || 0;
   const savingsTarget = Number(plan.savingsTarget) || 0;
 
-  // Use planned income as the baseline if set, otherwise fall back to actual income received
   const incomeBase = Math.max(plannedIncome, actualIncome);
   const reservedSavings = Math.max(savingsTarget, actualSaved);
 
-  // Money left for flexible day-to-day spending across the whole month
   const flexibleBudget = Math.max(0, incomeBase - reservedSavings - totalFixedBills);
   const flexibleRemaining = flexibleBudget - actualExpense;
 
-  // Daily allowance math
   let dailyAllowance = 0;
   let safeTodayLeft = 0;
 
@@ -140,7 +155,6 @@ export function computeMonthMetrics(state, monthKey) {
     safeTodayLeft = flexibleRemaining;
   }
 
-  // Average daily flexible spend & projection
   const avgDailySpend = daysElapsed > 0 ? actualExpense / daysElapsed : 0;
   const projectedMonthExpense = mode === 'past'
     ? actualExpense
@@ -150,11 +164,8 @@ export function computeMonthMetrics(state, monthKey) {
 
   const projectedEndBalance = incomeBase - totalFixedBills - reservedSavings - projectedMonthExpense;
   const projectedTotalSavings = reservedSavings + projectedEndBalance;
-
-  // Total category limits sum
   const totalCategoryLimits = Object.values(plan.categoryLimits || {}).reduce((s, v) => s + (Number(v) || 0), 0);
 
-  // Build category breakdown
   const expenseCategories = state.categories.filter((c) => c.type === 'expense');
   const categoryStats = expenseCategories.map((cat) => {
     const spent = spentByCategory[cat.id] || 0;
@@ -173,11 +184,16 @@ export function computeMonthMetrics(state, monthKey) {
     };
   });
 
-  // Savings rate (% of income going to savings)
   const plannedSavingsRate = incomeBase > 0 ? Math.round((savingsTarget / incomeBase) * 100) : 0;
   const actualSavingsProgress = savingsTarget > 0 ? Math.min(100, Math.round((actualSaved / savingsTarget) * 100)) : 0;
 
-  // Upcoming unpaid bills within 5 days (for current month)
+  // Discipline days count (elapsed days where spend <= daily norm)
+  const normPerDay = flexibleBudget / totalDays;
+  let disciplinedDays = 0;
+  for (let i = 0; i < daysElapsed; i++) {
+    if (spentByDay[i] <= normPerDay) disciplinedDays++;
+  }
+
   const todayDay = today.getDate();
   const upcomingBills = fixedBills
     .filter((b) => !b.paid)
@@ -186,20 +202,29 @@ export function computeMonthMetrics(state, monthKey) {
     ? upcomingBills.filter((b) => (b.day || 31) <= todayDay + 5)
     : [];
 
-  // Smart advisor insight
+  // Weekly buckets for smooth spline chart (6 intervals across the month)
+  const buckets = [];
+  const bucketLabels = [];
+  const bucketCount = 6;
+  const step = totalDays / bucketCount;
+  for (let i = 0; i < bucketCount; i++) {
+    const start = Math.floor(i * step);
+    const end = Math.min(totalDays, Math.floor((i + 1) * step));
+    let sum = 0;
+    for (let d = start; d < end; d++) sum += spentByDay[d] || 0;
+    buckets.push(sum);
+    bucketLabels.push(`${start + 1} ${formatMonthShort(monthKey).toLowerCase()}`);
+  }
+
   const advisor = buildAdvisorInsight({
     mode,
     incomeBase,
-    flexibleBudget,
-    flexibleRemaining,
     dailyAllowance,
     safeTodayLeft,
-    spentToday,
     projectedEndBalance,
     categoryStats,
     urgentBills,
     savingsTarget,
-    actualSaved,
     currency: state.settings.currency
   });
 
@@ -209,6 +234,7 @@ export function computeMonthMetrics(state, monthKey) {
     totalDays,
     daysElapsed,
     daysRemaining,
+    disciplinedDays,
     plan,
     monthTxs,
     plannedIncome,
@@ -238,6 +264,8 @@ export function computeMonthMetrics(state, monthKey) {
     totalCategoryLimits,
     categoryStats,
     spentByDay,
+    splineBuckets: buckets,
+    splineLabels: bucketLabels,
     advisor
   };
 }
@@ -248,9 +276,8 @@ function buildAdvisorInsight(m) {
   if (m.incomeBase <= 0) {
     return {
       tone: 'warn',
-      icon: '🧭',
-      title: 'Настройте план на месяц',
-      text: 'Укажите ожидаемый доход и обязательные платежи во вкладке «План», чтобы рассчитать безопасный лимит на каждый день.'
+      title: 'Задайте план на месяц',
+      text: 'Укажите доход и обязательные платежи, чтобы рассчитать лимит на день.'
     };
   }
 
@@ -259,18 +286,16 @@ function buildAdvisorInsight(m) {
     const worst = overspentCats.sort((a, b) => (b.spent - b.limit) - (a.spent - a.limit))[0];
     return {
       tone: 'danger',
-      icon: '⚠️',
-      title: `Превышен лимит: ${worst.name}`,
-      text: `Перерасход составил ${formatMoney(worst.spent - worst.limit, cur)}. Притормозите траты в этой категории, чтобы сохранить цель накоплений.`
+      title: `Превышен лимит — ${worst.name}`,
+      text: `Перерасход ${formatMoney(worst.spent - worst.limit, cur)}. Снизьте траты в этой категории.`
     };
   }
 
   if (m.mode === 'current' && m.safeTodayLeft < 0) {
     return {
       tone: 'warn',
-      icon: '📉',
-      title: 'Сегодняшний лимит превышен',
-      text: `Вы потратили сегодня на ${formatMoney(Math.abs(m.safeTodayLeft), cur)} больше нормы. Завтра дневной лимит автоматически чуть снизится, чтобы удержать бюджет.`
+      title: 'Дневная норма превышена',
+      text: `Сверх лимита на ${formatMoney(Math.abs(m.safeTodayLeft), cur)}. Завтра норма пересчитается автоматически.`
     };
   }
 
@@ -278,41 +303,34 @@ function buildAdvisorInsight(m) {
     const nextBill = m.urgentBills[0];
     return {
       tone: 'warn',
-      icon: '📅',
-      title: `Скоро платёж: ${nextBill.name}`,
-      text: `${formatMoney(nextBill.amount, cur)} к ${nextBill.day}-му числу. Эта сумма уже зарезервирована и не включена в ваш дневной лимит.`
+      title: `Скоро платёж — ${nextBill.name}`,
+      text: `${formatMoney(nextBill.amount, cur)} до ${nextBill.day}-го числа. Сумма уже зарезервирована.`
     };
   }
 
   if (m.projectedEndBalance > 0 && m.mode === 'current') {
     return {
       tone: 'ok',
-      icon: '✨',
-      title: 'Отличный темп экономии!',
-      text: `При текущих тратах к концу месяца останется ещё +${formatMoney(m.projectedEndBalance, cur)} сверх цели в копилку. Так держать!`
+      title: 'Темп лучше плана',
+      text: `К концу месяца останется ещё +${formatMoney(m.projectedEndBalance, cur)} сверх цели копилки.`
     };
   }
 
   if (m.projectedEndBalance < 0 && m.mode === 'current') {
     return {
       tone: 'warn',
-      icon: '💡',
-      title: 'Темп трат чуть выше плана',
-      text: `Если тратить так же, к концу месяца не хватит ${formatMoney(Math.abs(m.projectedEndBalance), cur)}. Держитесь дневного лимита ${formatMoney(Math.max(0, m.dailyAllowance), cur)}.`
+      title: 'Расходы выше темпа',
+      text: `Держитесь лимита ${formatMoney(Math.max(0, m.dailyAllowance), cur)}/день, чтобы не уйти в минус.`
     };
   }
 
   return {
     tone: 'ok',
-    icon: '🎯',
-    title: 'Бюджет под контролем',
-    text: `В копилку запланировано ${formatMoney(m.savingsTarget, cur)}. Фиксируйте траты сразу после покупки — это экономит до 15% бюджета.`
+    title: 'Бюджет в норме',
+    text: `В копилку заложено ${formatMoney(m.savingsTarget, cur)} на этот месяц.`
   };
 }
 
-/**
- * Rule 50/30/20 helper: splits plannedIncome into savings (20%), fixed+needs (50%), wants (30%)
- */
 export function build503020Limits(plannedIncome, totalFixedBills) {
   const savingsTarget = Math.round((plannedIncome * 0.20) / 500) * 500;
   const flexible = Math.max(0, plannedIncome - savingsTarget - totalFixedBills);

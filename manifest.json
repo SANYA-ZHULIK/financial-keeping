@@ -1,13 +1,13 @@
 {
   "name": "FinFlow — Личные финансы",
   "short_name": "FinFlow",
-  "description": "Личный финансовый помощник: бюджет на месяц, дневной лимит, копилка и аналитика расходов",
+  "description": "Минималистичный личный финансовый трекер и бюджет на месяц",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0B0F17",
-  "theme_color": "#0B0F17",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "lang": "ru",
   "icons": [
     {

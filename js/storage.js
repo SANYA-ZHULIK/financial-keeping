@@ -1,19 +1,20 @@
 const STORAGE_KEY = 'finflow_state_v1';
 
+// Curated pastel-acid & matte palette (zero emojis, pure geometric precision)
 export const DEFAULT_CATEGORIES = [
-  { id: 'groceries', name: 'Продукты', emoji: '🛒', color: '#10B981', type: 'expense' },
-  { id: 'cafes', name: 'Кафе', emoji: '☕', color: '#F59E0B', type: 'expense' },
-  { id: 'transport', name: 'Транспорт', emoji: '🚌', color: '#3B82F6', type: 'expense' },
-  { id: 'shopping', name: 'Покупки', emoji: '🛍️', color: '#EC4899', type: 'expense' },
-  { id: 'health', name: 'Здоровье', emoji: '💊', color: '#EF4444', type: 'expense' },
-  { id: 'leisure', name: 'Отдых', emoji: '🎬', color: '#8B5CF6', type: 'expense' },
-  { id: 'home', name: 'Дом', emoji: '🏠', color: '#06B6D4', type: 'expense' },
-  { id: 'other', name: 'Прочее', emoji: '📦', color: '#64748B', type: 'expense' },
+  { id: 'groceries', name: 'Продукты', color: '#8ED1FC', type: 'expense' },
+  { id: 'cafes', name: 'Кафе', color: '#FFA94D', type: 'expense' },
+  { id: 'transport', name: 'Транспорт', color: '#7C83FF', type: 'expense' },
+  { id: 'shopping', name: 'Покупки', color: '#FF7B7B', type: 'expense' },
+  { id: 'health', name: 'Здоровье', color: '#7BD88F', type: 'expense' },
+  { id: 'leisure', name: 'Отдых', color: '#D4FF52', type: 'expense' },
+  { id: 'home', name: 'Дом', color: '#A5B4FC', type: 'expense' },
+  { id: 'other', name: 'Прочее', color: '#6E6E76', type: 'expense' },
 
-  { id: 'salary', name: 'Зарплата', emoji: '💼', color: '#10B981', type: 'income' },
-  { id: 'freelance', name: 'Подработка', emoji: '💻', color: '#3B82F6', type: 'income' },
-  { id: 'cashback', name: 'Кэшбэк', emoji: '🎁', color: '#F59E0B', type: 'income' },
-  { id: 'other_inc', name: 'Прочее', emoji: '💰', color: '#8B5CF6', type: 'income' }
+  { id: 'salary', name: 'Зарплата', color: '#D4FF52', type: 'income' },
+  { id: 'freelance', name: 'Подработка', color: '#8ED1FC', type: 'income' },
+  { id: 'cashback', name: 'Кэшбэк', color: '#7BD88F', type: 'income' },
+  { id: 'other_inc', name: 'Прочее', color: '#A1A1AA', type: 'income' }
 ];
 
 export function uid(prefix = 'id') {
@@ -52,7 +53,7 @@ export function createEmptyState() {
     },
     categories: structuredClone(DEFAULT_CATEGORIES),
     goals: [
-      { id: 'goal_cushion', name: 'Подушка безопасности', emoji: '🛡️', target: 300000, saved: 0 }
+      { id: 'goal_cushion', name: 'Подушка безопасности', target: 300000, saved: 0 }
     ],
     months: {},
     transactions: []
@@ -80,8 +81,8 @@ export function createDemoState() {
     },
     categories: structuredClone(DEFAULT_CATEGORIES),
     goals: [
-      { id: 'goal_cushion', name: 'Подушка безопасности', emoji: '🛡️', target: 300000, saved: 115000 },
-      { id: 'goal_trip', name: 'Отпуск на море', emoji: '✈️', target: 120000, saved: 42000 }
+      { id: 'goal_cushion', name: 'Подушка безопасности', target: 300000, saved: 115000 },
+      { id: 'goal_trip', name: 'Отпуск', target: 120000, saved: 42000 }
     ],
     months: {
       [monthKey]: {
@@ -110,12 +111,12 @@ export function createDemoState() {
       { id: uid('tx'), type: 'saving', amount: 15000, categoryId: 'saving', goalId: 'goal_cushion', date: dStr(13), note: 'Отложил с зарплаты' },
       { id: uid('tx'), type: 'expense', amount: 4200, categoryId: 'groceries', date: dStr(10), note: 'Закупка на неделю' },
       { id: uid('tx'), type: 'expense', amount: 1450, categoryId: 'transport', date: dStr(9), note: 'Проездной и такси' },
-      { id: uid('tx'), type: 'expense', amount: 5200, categoryId: 'groceries', date: dStr(5), note: 'Продукты и бытовая химия' },
+      { id: uid('tx'), type: 'expense', amount: 5200, categoryId: 'groceries', date: dStr(5), note: 'Продукты' },
       { id: uid('tx'), type: 'expense', amount: 1890, categoryId: 'cafes', date: dStr(4), note: 'Ужин с друзьями' },
-      { id: uid('tx'), type: 'expense', amount: 3400, categoryId: 'shopping', date: dStr(3), note: 'Одежда на сезон' },
+      { id: uid('tx'), type: 'expense', amount: 3400, categoryId: 'shopping', date: dStr(3), note: 'Одежда' },
       { id: uid('tx'), type: 'expense', amount: 950, categoryId: 'leisure', date: dStr(2), note: 'Кино' },
       { id: uid('tx'), type: 'expense', amount: 2650, categoryId: 'groceries', date: dStr(1), note: 'Супермаркет' },
-      { id: uid('tx'), type: 'expense', amount: 380, categoryId: 'cafes', date: dStr(0), note: 'Кофе с собой' }
+      { id: uid('tx'), type: 'expense', amount: 380, categoryId: 'cafes', date: dStr(0), note: 'Кофе' }
     ]
   };
 }
@@ -132,11 +133,17 @@ export function loadState() {
     if (!parsed || typeof parsed !== 'object') {
       return createEmptyState();
     }
-    // Ensure required fields exist
     parsed.settings = { currency: '₽', theme: 'dark', ...(parsed.settings || {}) };
+
+    // Refresh default palette colors on existing state so old emerald colors upgrade cleanly
+    const defaultColorMap = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c.color]));
     parsed.categories = Array.isArray(parsed.categories) && parsed.categories.length
-      ? parsed.categories
+      ? parsed.categories.map((c) => ({
+          ...c,
+          color: defaultColorMap.get(c.id) || c.color
+        }))
       : structuredClone(DEFAULT_CATEGORIES);
+
     parsed.goals = Array.isArray(parsed.goals) ? parsed.goals : [];
     parsed.months = parsed.months && typeof parsed.months === 'object' ? parsed.months : {};
     parsed.transactions = Array.isArray(parsed.transactions) ? parsed.transactions : [];
@@ -157,7 +164,6 @@ export function saveState(state) {
 
 export function ensureMonthPlan(state, monthKey) {
   if (!state.months[monthKey]) {
-    // Try to copy structure from the most recent previous month so the user doesn't re-enter bills
     const existingKeys = Object.keys(state.months).sort();
     const prevKey = existingKeys.filter((k) => k < monthKey).pop();
     if (prevKey && state.months[prevKey]) {

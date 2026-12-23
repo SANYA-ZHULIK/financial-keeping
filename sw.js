@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finflow-v1';
+const CACHE_NAME = 'finflow-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -27,8 +27,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first strategy so GitHub Pages updates appear immediately when online,
-// while still working seamlessly offline on the phone.
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 

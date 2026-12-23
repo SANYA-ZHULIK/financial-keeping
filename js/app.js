@@ -33,12 +33,14 @@ let currentMonthKey = getMonthKey(new Date());
 let txFilterType = 'all';
 let txFilterCategory = 'all';
 let txSearchQuery = '';
-let analyticsMode = 'month'; // 'month' | 'forecast'
+let analyticsMode = 'month';
 
 const mainEl = document.getElementById('app-main');
 const pageTitleEl = document.getElementById('page-title');
 const monthLabelEl = document.getElementById('btn-month-label');
 const sheetBackdrop = document.getElementById('sheet-backdrop');
+const sheetContainer = document.getElementById('sheet-container');
+const sheetDragZone = document.getElementById('sheet-drag-zone');
 const sheetTitle = document.getElementById('sheet-title');
 const sheetBody = document.getElementById('sheet-body');
 const toastContainer = document.getElementById('toast-container');
@@ -67,7 +69,7 @@ function showToast(message) {
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => {
     toastContainer.innerHTML = '';
-  }, 2100);
+  }, 2200);
 }
 
 function applyTheme() {
@@ -79,7 +81,7 @@ function applyTheme() {
 
 function persistAndRender() {
   saveState(state);
-  render();
+  render(false);
 }
 
 function getCategoryById(id) {
@@ -91,23 +93,179 @@ function getCategoryById(id) {
   };
 }
 
+// =========================================================================
+// SMOOTH BOTTOM SHEET CONTROLLER + SWIPE-DOWN TO CLOSE
+// =========================================================================
+let isSheetOpen = false;
+let sheetCloseTimer = null;
+
 function openSheet(title, htmlContent) {
+  clearTimeout(sheetCloseTimer);
   sheetTitle.textContent = title;
   sheetBody.innerHTML = htmlContent;
-  sheetBackdrop.hidden = false;
-  document.body.style.overflow = 'hidden';
+  sheetBody.scrollTop = 0;
+
+  // Reset any leftover drag inline transforms
+  sheetContainer.classList.remove('is-dragging');
+  sheetBackdrop.classList.remove('is-dragging');
+  sheetContainer.style.transform = '';
+  sheetBackdrop.style.opacity = '';
+
+  if (!isSheetOpen) {
+    isSheetOpen = true;
+    document.body.classList.add('sheet-open');
+    document.body.style.overflow = 'hidden';
+    sheetBackdrop.setAttribute('aria-hidden', 'false');
+    // Trigger CSS transition cleanly on next frame
+    requestAnimationFrame(() => {
+      sheetBackdrop.classList.add('is-open');
+    });
+  }
+}
+
+function updateSheetContent(title, htmlContent) {
+  sheetTitle.textContent = title;
+  sheetBody.innerHTML = htmlContent;
 }
 
 function closeSheet() {
-  sheetBackdrop.hidden = true;
-  sheetBody.innerHTML = '';
+  if (!isSheetOpen) return;
+  isSheetOpen = false;
+
+  // Dismiss mobile keyboard if any input inside sheet was focused
+  if (document.activeElement && sheetContainer.contains(document.activeElement)) {
+    document.activeElement.blur();
+  }
+
+  sheetContainer.classList.remove('is-dragging');
+  sheetBackdrop.classList.remove('is-dragging');
+  sheetContainer.style.transform = '';
+  sheetBackdrop.style.opacity = '';
+
+  sheetBackdrop.classList.remove('is-open');
+  sheetBackdrop.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('sheet-open');
   document.body.style.overflow = '';
+
+  clearTimeout(sheetCloseTimer);
+  sheetCloseTimer = setTimeout(() => {
+    if (!isSheetOpen) {
+      sheetBody.innerHTML = '';
+    }
+  }, 330);
 }
+
+// Swipe-down gesture (works on handle, header, and top of scrollable body)
+(function initSheetSwipeGesture() {
+  let startY = 0;
+  let currentY = 0;
+  let startTime = 0;
+  let dragging = false;
+  let canDragFromBody = false;
+
+  function onStart(clientY, fromHeader) {
+    if (!isSheetOpen) return;
+    startY = clientY;
+    currentY = clientY;
+    startTime = performance.now();
+    dragging = fromHeader;
+    canDragFromBody = !fromHeader && sheetBody.scrollTop <= 0;
+    if (dragging) {
+      sheetContainer.classList.add('is-dragging');
+      sheetBackdrop.classList.add('is-dragging');
+    }
+  }
+
+  function onMove(clientY, event) {
+    if (!isSheetOpen) return;
+    const dy = clientY - startY;
+
+    if (!dragging && canDragFromBody) {
+      if (dy > 8 && sheetBody.scrollTop <= 0) {
+        dragging = true;
+        startY = clientY;
+        startTime = performance.now();
+        sheetContainer.classList.add('is-dragging');
+        sheetBackdrop.classList.add('is-dragging');
+      } else if (dy < -4) {
+        canDragFromBody = false;
+        return;
+      } else {
+        return;
+      }
+    }
+
+    if (!dragging) return;
+    currentY = clientY;
+    const clampedDy = Math.max(0, currentY - startY);
+    if (clampedDy > 0 && event.cancelable) {
+      event.preventDefault();
+    }
+    sheetContainer.style.transform = `translateY(${clampedDy}px)`;
+    const ratio = Math.max(0.15, 1 - clampedDy / 380);
+    sheetBackdrop.style.opacity = String(ratio);
+  }
+
+  function onEnd() {
+    if (!dragging) {
+      canDragFromBody = false;
+      return;
+    }
+    const dy = Math.max(0, currentY - startY);
+    const elapsed = Math.max(1, performance.now() - startTime);
+    const velocity = dy / elapsed; // px per ms
+
+    dragging = false;
+    canDragFromBody = false;
+
+    if (dy > 95 || (dy > 32 && velocity > 0.45)) {
+      closeSheet();
+    } else {
+      // Spring smoothly back to open state
+      sheetContainer.classList.remove('is-dragging');
+      sheetBackdrop.classList.remove('is-dragging');
+      sheetContainer.style.transform = '';
+      sheetBackdrop.style.opacity = '';
+    }
+  }
+
+  // Touch events for mobile Safari / Chrome
+  sheetDragZone.addEventListener('touchstart', (e) => {
+    if (e.target.closest('button')) return;
+    onStart(e.touches[0].clientY, true);
+  }, { passive: true });
+
+  sheetBody.addEventListener('touchstart', (e) => {
+    if (e.target.closest('input, select, textarea')) return;
+    onStart(e.touches[0].clientY, false);
+  }, { passive: true });
+
+  sheetContainer.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 1) onMove(e.touches[0].clientY, e);
+  }, { passive: false });
+
+  sheetContainer.addEventListener('touchend', onEnd, { passive: true });
+  sheetContainer.addEventListener('touchcancel', onEnd, { passive: true });
+
+  // Mouse drag support on drag handle/header for desktop testing
+  sheetDragZone.addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) return;
+    onStart(e.clientY, true);
+    const handleMouseMove = (ev) => onMove(ev.clientY, ev);
+    const handleMouseUp = () => {
+      onEnd();
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+  });
+})();
 
 // =========================================================================
 // MAIN RENDER
 // =========================================================================
-function render() {
+function render(animate = false) {
   applyTheme();
   ensureMonthPlan(state, currentMonthKey);
 
@@ -119,6 +277,12 @@ function render() {
   });
 
   const metrics = computeMonthMetrics(state, currentMonthKey);
+
+  if (animate) {
+    mainEl.classList.remove('view-anim');
+    void mainEl.offsetWidth;
+    mainEl.classList.add('view-anim');
+  }
 
   if (activeTab === 'overview') {
     mainEl.innerHTML = renderOverviewTab(metrics);
@@ -132,7 +296,7 @@ function render() {
 }
 
 // =========================================================================
-// TAB 1: OVERVIEW (Calm, uncluttered, 100% functional)
+// TAB 1: OVERVIEW
 // =========================================================================
 function renderOverviewTab(m) {
   const isOverToday = m.mode === 'current' && m.safeTodayLeft < 0;
@@ -143,15 +307,9 @@ function renderOverviewTab(m) {
       ? 'Плановый лимит в день'
       : 'Остаток за месяц';
 
-  const heroRight = m.mode === 'current'
-    ? `Осталось ${m.daysRemaining} дн.`
-    : m.mode === 'future'
-      ? `${m.totalDays} дн.`
-      : 'Завершён';
-
   const heroSub = m.mode === 'current'
-    ? `Норма ${formatMoney(Math.max(0, m.dailyAllowance))} в день, сегодня потрачено ${formatMoney(m.spentToday)}`
-    : `Свободный бюджет на месяц: ${formatMoney(m.flexibleBudget)}`;
+    ? `Норма ${formatMoney(Math.max(0, m.dailyAllowance))}/день · сегодня −${formatMoney(m.spentToday)}`
+    : `Свободный бюджет: ${formatMoney(m.flexibleBudget)}`;
 
   const demoBar = state.isDemo ? `
     <div class="demo-bar">
@@ -193,7 +351,7 @@ function renderOverviewTab(m) {
     <section class="surface">
       <div class="hero-top">
         <span>${heroLabel}</span>
-        <span>${heroRight}</span>
+        <button class="sync-link" data-action="sync-balance">Обновить баланс</button>
       </div>
       <div class="hero-number num" style="color:${isOverToday ? 'var(--coral)' : 'var(--text-primary)'}">
         ${formatNumber(heroVal)}<span class="unit">${CURRENCY}</span>
@@ -201,6 +359,10 @@ function renderOverviewTab(m) {
       <div class="hero-sub">${heroSub}</div>
 
       <div class="hero-stats">
+        <button class="stat-cell-btn" data-action="sync-balance" title="Сверить реальный баланс">
+          <div class="stat-label">Баланс сейчас</div>
+          <div class="stat-val num">${formatMoney(m.currentBalance)}</div>
+        </button>
         <div>
           <div class="stat-label">Остаток мес.</div>
           <div class="stat-val num">${formatMoney(m.flexibleRemaining)}</div>
@@ -208,10 +370,6 @@ function renderOverviewTab(m) {
         <div>
           <div class="stat-label">Потрачено</div>
           <div class="stat-val num">${formatMoney(m.actualExpense)}</div>
-        </div>
-        <div>
-          <div class="stat-label">В копилке</div>
-          <div class="stat-val num">${formatMoney(m.actualSaved)}</div>
         </div>
       </div>
     </section>
@@ -243,7 +401,7 @@ function renderOverviewTab(m) {
         <button class="text-action" data-action="goto-tab" data-tab="transactions">Все (${m.monthTxs.length})</button>
       </div>
       ${recentTxs.length === 0 ? `
-        <div class="empty-state">Записей пока нет. Добавьте первый расход или доход.</div>
+        <div class="empty-state">Записей пока нет. Добавьте расход или обновите баланс.</div>
       ` : `
         <div class="clean-list">
           ${recentTxs.map((tx) => renderTxRow(tx)).join('')}
@@ -356,7 +514,7 @@ function renderPlanTab(m) {
 }
 
 // =========================================================================
-// TAB 3: ANALYTICS (Clean precision charts, zero dots)
+// TAB 3: ANALYTICS
 // =========================================================================
 function renderAnalyticsTab(m) {
   const isForecast = analyticsMode === 'forecast';
@@ -463,7 +621,7 @@ function renderAnalyticsTab(m) {
 }
 
 // =========================================================================
-// TAB 4: TRANSACTIONS (History)
+// TAB 4: TRANSACTIONS
 // =========================================================================
 function renderTransactionsTab(m) {
   const q = txSearchQuery.trim().toLowerCase();
@@ -488,22 +646,22 @@ function renderTransactionsTab(m) {
 
   let listHtml = '';
   if (filtered.length === 0) {
-    listHtml = `
-      <div class="surface empty-state">Операций не найдено.</div>
-    `;
+    listHtml = `<div class="surface empty-state">Операций не найдено.</div>`;
   } else {
     for (const [date, items] of groups.entries()) {
       const dayExpense = items.filter((i) => i.type === 'expense').reduce((s, i) => s + Number(i.amount), 0);
       listHtml += `
-        <div class="date-heading">
-          <span>${formatShortDate(date)}</span>
-          ${dayExpense > 0 ? `<span class="num">−${formatMoney(dayExpense)}</span>` : ''}
-        </div>
-        <section class="surface surface-tight">
-          <div class="clean-list">
-            ${items.map((tx) => renderTxRow(tx)).join('')}
+        <div class="date-group">
+          <div class="date-heading">
+            <span>${formatShortDate(date)}</span>
+            ${dayExpense > 0 ? `<span class="num">−${formatMoney(dayExpense)}</span>` : ''}
           </div>
-        </section>
+          <section class="surface surface-tight">
+            <div class="clean-list">
+              ${items.map((tx) => renderTxRow(tx)).join('')}
+            </div>
+          </section>
+        </div>
       `;
     }
   }
@@ -581,19 +739,156 @@ function renderTxRow(tx) {
 // =========================================================================
 // SHEETS
 // =========================================================================
+
+// Instant Balance Sync Sheet ("Сверить / Обновить баланс")
+function openSyncBalanceSheet() {
+  const metrics = computeMonthMetrics(state, currentMonthKey);
+  const currentBal = metrics.currentBalance;
+  const expenseCats = state.categories.filter((c) => c.type === 'expense');
+  let pickedCatId = 'other';
+
+  openSheet('Обновить баланс', `
+    <form id="sync-balance-form" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="balance-diff-box">
+        <span>По расчёту сейчас</span>
+        <strong class="num">${formatMoney(currentBal)}</strong>
+      </div>
+
+      <div class="field">
+        <label class="field-label">Сколько денег реально есть сейчас (${CURRENCY})</label>
+        <input
+          class="input amount-input num"
+          id="sync-new-balance"
+          type="number"
+          inputmode="decimal"
+          step="0.01"
+          placeholder="${currentBal.toFixed(2).replace(/\.00$/, '')}"
+          required
+        />
+      </div>
+
+      <div class="balance-diff-box" id="sync-preview-box">
+        <span>Разница</span>
+        <strong class="num">Введите текущую сумму</strong>
+      </div>
+
+      <div class="field" id="sync-cat-wrap" style="display:none;">
+        <label class="field-label">Куда отнести неучтённый расход</label>
+        <div class="chip-row" id="sync-cat-row">
+          ${expenseCats.map((c) => `
+            <button type="button" class="chip ${c.id === pickedCatId ? 'active' : ''}" data-sync-cat="${c.id}">
+              ${esc(c.name)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <button class="btn btn-primary" type="submit" id="sync-submit-btn">Обновить баланс</button>
+    </form>
+  `);
+
+  const inputEl = document.getElementById('sync-new-balance');
+  const previewBox = document.getElementById('sync-preview-box');
+  const catWrap = document.getElementById('sync-cat-wrap');
+
+  sheetBody.querySelectorAll('[data-sync-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      pickedCatId = btn.dataset.syncCat;
+      sheetBody.querySelectorAll('[data-sync-cat]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+
+  function refreshPreview() {
+    const raw = inputEl.value.trim();
+    if (raw === '') {
+      previewBox.className = 'balance-diff-box';
+      previewBox.innerHTML = `<span>Разница</span><strong class="num">Введите текущую сумму</strong>`;
+      catWrap.style.display = 'none';
+      return;
+    }
+    const target = Math.round((Number(raw) || 0) * 100) / 100;
+    const diff = Math.round((target - currentBal) * 100) / 100;
+
+    if (Math.abs(diff) < 0.01) {
+      previewBox.className = 'balance-diff-box';
+      previewBox.innerHTML = `<span>Статус</span><strong>Баланс уже совпадает</strong>`;
+      catWrap.style.display = 'none';
+    } else if (diff < 0) {
+      previewBox.className = 'balance-diff-box is-expense';
+      previewBox.innerHTML = `<span>Запишется расход</span><strong class="num">−${formatMoney(Math.abs(diff))}</strong>`;
+      catWrap.style.display = 'flex';
+    } else {
+      previewBox.className = 'balance-diff-box is-income';
+      previewBox.innerHTML = `<span>Запишется пополнение</span><strong class="num">+${formatMoney(diff)}</strong>`;
+      catWrap.style.display = 'none';
+    }
+  }
+
+  inputEl.addEventListener('input', refreshPreview);
+
+  document.getElementById('sync-balance-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const raw = inputEl.value.trim();
+    if (raw === '') return;
+
+    const target = Math.round((Number(raw) || 0) * 100) / 100;
+    const diff = Math.round((target - currentBal) * 100) / 100;
+
+    if (Math.abs(diff) < 0.01) {
+      closeSheet();
+      showToast('Баланс уже актуален');
+      return;
+    }
+
+    const txDate = currentMonthKey === getMonthKey(new Date())
+      ? formatDateISO(new Date())
+      : `${currentMonthKey}-01`;
+
+    if (diff < 0) {
+      state.transactions.push({
+        id: uid('tx'),
+        type: 'expense',
+        amount: Math.abs(diff),
+        categoryId: pickedCatId,
+        date: txDate,
+        note: 'Корректировка баланса',
+        isAdjustment: true
+      });
+    } else {
+      state.transactions.push({
+        id: uid('tx'),
+        type: 'income',
+        amount: diff,
+        categoryId: 'other_inc',
+        date: txDate,
+        note: 'Корректировка баланса',
+        isAdjustment: true
+      });
+    }
+
+    state.isDemo = false;
+    closeSheet();
+    showToast(`Баланс обновлён: ${formatMoney(target)}`);
+    persistAndRender();
+  });
+}
+
+// Add / Edit Transaction Sheet
 function openTxSheet({ type = 'expense', tx = null } = {}) {
   const isEdit = Boolean(tx);
   let activeType = tx ? tx.type : type;
   let selectedCatId = tx ? tx.categoryId : null;
   let selectedGoalId = tx?.goalId || (state.goals[0]?.id || '');
-
-  const defaultDate = tx?.date || (
+  let draftAmount = tx ? String(tx.amount) : '';
+  let draftNote = tx?.note || '';
+  let draftDate = tx?.date || (
     currentMonthKey === getMonthKey(new Date())
       ? formatDateISO(new Date())
       : `${currentMonthKey}-01`
   );
 
-  function renderForm() {
+  function buildFormHtml() {
     const cats = state.categories.filter((c) => c.type === activeType);
     if (activeType !== 'saving' && (!selectedCatId || !cats.some((c) => c.id === selectedCatId))) {
       selectedCatId = cats[0]?.id || 'other';
@@ -624,7 +919,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
         </div>
       `;
 
-    openSheet(isEdit ? 'Изменить операцию' : 'Новая операция', `
+    return `
       <div class="segmented">
         <button type="button" class="seg-btn ${activeType === 'expense' ? 'active' : ''}" data-pick-type="expense">Расход</button>
         <button type="button" class="seg-btn ${activeType === 'income' ? 'active' : ''}" data-pick-type="income">Доход</button>
@@ -634,7 +929,7 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
       <form id="tx-form" style="display:flex; flex-direction:column; gap:14px;">
         <div class="field">
           <label class="field-label">Сумма (${CURRENCY})</label>
-          <input class="input amount-input num" id="tx-amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0" value="${tx ? tx.amount : ''}" required autofocus />
+          <input class="input amount-input num" id="tx-amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0" value="${esc(draftAmount)}" required />
         </div>
 
         ${catOrGoalBlock}
@@ -642,23 +937,29 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
         <div class="btn-row">
           <div class="field">
             <label class="field-label">Дата</label>
-            <input class="input" id="tx-date" type="date" value="${defaultDate}" required />
+            <input class="input" id="tx-date" type="date" value="${esc(draftDate)}" required />
           </div>
           <div class="field">
             <label class="field-label">Заметка</label>
-            <input class="input" id="tx-note" type="text" placeholder="Комментарий" value="${esc(tx?.note || '')}" />
+            <input class="input" id="tx-note" type="text" placeholder="Комментарий" value="${esc(draftNote)}" />
           </div>
         </div>
 
         <button class="btn btn-primary" type="submit">${isEdit ? 'Сохранить' : 'Добавить'}</button>
         ${isEdit ? `<button class="btn btn-danger" type="button" id="btn-delete-tx">Удалить операцию</button>` : ''}
       </form>
-    `);
+    `;
+  }
 
+  function bindFormEvents() {
     sheetBody.querySelectorAll('[data-pick-type]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        draftAmount = document.getElementById('tx-amount')?.value || '';
+        draftNote = document.getElementById('tx-note')?.value || '';
+        draftDate = document.getElementById('tx-date')?.value || draftDate;
         activeType = btn.dataset.pickType;
-        renderForm();
+        updateSheetContent(isEdit ? 'Изменить операцию' : 'Новая операция', buildFormHtml());
+        bindFormEvents();
       });
     });
 
@@ -732,7 +1033,8 @@ function openTxSheet({ type = 'expense', tx = null } = {}) {
     }
   }
 
-  renderForm();
+  openSheet(isEdit ? 'Изменить операцию' : 'Новая операция', buildFormHtml());
+  bindFormEvents();
 }
 
 function openMonthCoreSheet() {
@@ -842,7 +1144,7 @@ function openCategoryLimitSheet(catId) {
     <form id="cat-limit-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="field">
         <label class="field-label">Лимит на месяц (${CURRENCY})</label>
-        <input class="input amount-input num" id="cat-limit-val" type="number" inputmode="decimal" step="0.01" min="0" value="${currentLimit}" placeholder="0" autofocus />
+        <input class="input amount-input num" id="cat-limit-val" type="number" inputmode="decimal" step="0.01" min="0" value="${currentLimit}" placeholder="0" />
         <span style="font-size:12px; color:var(--text-muted);">Укажите 0, чтобы убрать лимит.</span>
       </div>
       <button class="btn btn-primary" type="submit">Сохранить</button>
@@ -915,68 +1217,81 @@ function openGoalSheet(goal = null) {
 }
 
 function openSettingsSheet() {
-  const isDark = state.settings.theme !== 'light';
+  let armedWipe = false;
 
-  openSheet('Настройки', `
-    <div class="field">
-      <label class="field-label">Тема</label>
-      <div class="segmented" style="grid-template-columns:1fr 1fr;">
-        <button type="button" class="seg-btn ${isDark ? 'active' : ''}" data-set-theme="dark">Тёмная</button>
-        <button type="button" class="seg-btn ${!isDark ? 'active' : ''}" data-set-theme="light">Светлая</button>
+  function buildSettingsHtml() {
+    const isDark = state.settings.theme !== 'light';
+    return `
+      <div class="field">
+        <label class="field-label">Тема</label>
+        <div class="segmented" style="grid-template-columns:1fr 1fr;">
+          <button type="button" class="seg-btn ${isDark ? 'active' : ''}" data-set-theme="dark">Тёмная</button>
+          <button type="button" class="seg-btn ${!isDark ? 'active' : ''}" data-set-theme="light">Светлая</button>
+        </div>
       </div>
-    </div>
 
-    <div class="field">
-      <label class="field-label">Резервная копия (данные хранятся на устройстве)</label>
-      <div class="btn-row">
-        <button type="button" class="btn btn-secondary" id="btn-export-json">Экспорт JSON</button>
-        <button type="button" class="btn btn-secondary" id="btn-import-json">Импорт JSON</button>
+      <div class="field">
+        <label class="field-label">Резервная копия (хранится на устройстве)</label>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-export-json">Экспорт JSON</button>
+          <button type="button" class="btn btn-secondary" id="btn-import-json">Импорт JSON</button>
+        </div>
       </div>
-    </div>
 
-    <div class="field">
-      <label class="field-label">Управление данными</label>
-      <div class="btn-row">
-        <button type="button" class="btn btn-secondary" id="btn-load-demo">Демо (BYN)</button>
-        <button type="button" class="btn btn-danger" id="btn-wipe-all">Очистить всё</button>
+      <div class="field">
+        <label class="field-label">Управление данными</label>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="btn-load-demo">Демо (BYN)</button>
+          <button type="button" class="btn btn-danger" id="btn-wipe-all">${armedWipe ? 'Точно удалить?' : 'Очистить всё'}</button>
+        </div>
       </div>
-    </div>
-  `);
+    `;
+  }
 
-  sheetBody.querySelectorAll('[data-set-theme]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.settings.theme = btn.dataset.setTheme;
-      persistAndRender();
-      openSettingsSheet();
+  function bindSettingsEvents() {
+    sheetBody.querySelectorAll('[data-set-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.settings.theme = btn.dataset.setTheme;
+        persistAndRender();
+        updateSheetContent('Настройки', buildSettingsHtml());
+        bindSettingsEvents();
+      });
     });
-  });
 
-  document.getElementById('btn-export-json').addEventListener('click', () => {
-    exportStateJSON(state);
-    showToast('Резервная копия скачана');
-  });
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      exportStateJSON(state);
+      showToast('Резервная копия скачана');
+    });
 
-  document.getElementById('btn-import-json').addEventListener('click', () => {
-    importFileInput.click();
-  });
+    document.getElementById('btn-import-json').addEventListener('click', () => {
+      importFileInput.click();
+    });
 
-  document.getElementById('btn-load-demo').addEventListener('click', () => {
-    state = createDemoState();
-    currentMonthKey = getMonthKey(new Date());
-    closeSheet();
-    showToast('Загружен пример в BYN');
-    persistAndRender();
-  });
+    document.getElementById('btn-load-demo').addEventListener('click', () => {
+      state = createDemoState();
+      currentMonthKey = getMonthKey(new Date());
+      closeSheet();
+      showToast('Загружен пример в BYN');
+      persistAndRender();
+    });
 
-  document.getElementById('btn-wipe-all').addEventListener('click', () => {
-    if (confirm('Удалить все записи и начать с чистого листа?')) {
+    document.getElementById('btn-wipe-all').addEventListener('click', () => {
+      if (!armedWipe) {
+        armedWipe = true;
+        updateSheetContent('Настройки', buildSettingsHtml());
+        bindSettingsEvents();
+        return;
+      }
       state = createEmptyState();
       currentMonthKey = getMonthKey(new Date());
       closeSheet();
       showToast('Данные очищены');
       persistAndRender();
-    }
-  });
+    });
+  }
+
+  openSheet('Настройки', buildSettingsHtml());
+  bindSettingsEvents();
 }
 
 // =========================================================================
@@ -984,17 +1299,17 @@ function openSettingsSheet() {
 // =========================================================================
 document.getElementById('btn-prev-month').addEventListener('click', () => {
   currentMonthKey = shiftMonthKey(currentMonthKey, -1);
-  render();
+  render(true);
 });
 
 document.getElementById('btn-next-month').addEventListener('click', () => {
   currentMonthKey = shiftMonthKey(currentMonthKey, 1);
-  render();
+  render(true);
 });
 
 document.getElementById('btn-month-label').addEventListener('click', () => {
   currentMonthKey = getMonthKey(new Date());
-  render();
+  render(true);
 });
 
 document.getElementById('btn-open-settings').addEventListener('click', openSettingsSheet);
@@ -1002,8 +1317,9 @@ document.getElementById('btn-quick-add').addEventListener('click', () => openTxS
 
 document.querySelectorAll('.dock-item').forEach((btn) => {
   btn.addEventListener('click', () => {
+    if (btn.dataset.tab === activeTab) return;
     activeTab = btn.dataset.tab;
-    render();
+    render(true);
     window.scrollTo({ top: 0, behavior: 'instant' });
   });
 });
@@ -1011,6 +1327,10 @@ document.querySelectorAll('.dock-item').forEach((btn) => {
 document.getElementById('btn-sheet-close').addEventListener('click', closeSheet);
 sheetBackdrop.addEventListener('click', (e) => {
   if (e.target === sheetBackdrop) closeSheet();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && isSheetOpen) closeSheet();
 });
 
 importFileInput.addEventListener('change', (e) => {
@@ -1024,7 +1344,7 @@ importFileInput.addEventListener('change', (e) => {
       showToast('Данные восстановлены');
       persistAndRender();
     } catch (err) {
-      alert(err.message || 'Не удалось прочитать файл');
+      showToast(err.message || 'Неверный формат файла');
     } finally {
       importFileInput.value = '';
     }
@@ -1037,11 +1357,13 @@ mainEl.addEventListener('click', (e) => {
   if (!target) return;
   const action = target.dataset.action;
 
-  if (action === 'quick-tx') {
+  if (action === 'sync-balance') {
+    openSyncBalanceSheet();
+  } else if (action === 'quick-tx') {
     openTxSheet({ type: target.dataset.type || 'expense' });
   } else if (action === 'goto-tab') {
     activeTab = target.dataset.tab;
-    render();
+    render(true);
     window.scrollTo({ top: 0, behavior: 'instant' });
   } else if (action === 'start-clean') {
     state = createEmptyState();
@@ -1092,13 +1414,13 @@ mainEl.addEventListener('click', (e) => {
   } else if (action === 'tx-filter-type') {
     txFilterType = target.dataset.val;
     txFilterCategory = 'all';
-    render();
+    render(false);
   } else if (action === 'tx-filter-cat') {
     txFilterCategory = target.dataset.val;
-    render();
+    render(false);
   } else if (action === 'analytics-mode') {
     analyticsMode = target.dataset.val;
-    render();
+    render(false);
   }
 });
 
@@ -1106,7 +1428,7 @@ mainEl.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'tx-search-input') {
     txSearchQuery = e.target.value;
     const cursorPos = e.target.selectionStart;
-    render();
+    render(false);
     const newInput = document.getElementById('tx-search-input');
     if (newInput) {
       newInput.focus();
@@ -1121,4 +1443,4 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-render();
+render(false);

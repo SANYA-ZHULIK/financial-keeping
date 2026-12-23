@@ -105,7 +105,7 @@ button, input, select {
 .app-header {
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -198,7 +198,11 @@ button, input, select {
   padding: 6px 20px calc(112px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+}
+
+.app-main.view-anim {
+  animation: viewEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* =========================================================================
@@ -280,6 +284,21 @@ button, input, select {
   border-top: 1px solid var(--divider);
 }
 
+.stat-cell-btn {
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.stat-cell-btn:active {
+  background: var(--bg-surface-2);
+}
+
 .stat-label {
   font-size: 11.5px;
   color: var(--text-muted);
@@ -290,6 +309,24 @@ button, input, select {
   font-size: 14.5px;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.sync-link {
+  border: none;
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: transform 0.13s ease, opacity 0.15s ease;
+}
+
+.sync-link:active {
+  transform: scale(0.95);
+  opacity: 0.8;
 }
 
 /* Primary Action Row (2 clean pills) */
@@ -754,14 +791,19 @@ button, input, select {
   font-weight: 600;
 }
 
+.date-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .date-heading {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-muted);
-  padding: 2px 4px;
-  margin-bottom: -8px;
+  padding: 2px 4px 0;
 }
 
 /* =========================================================================
@@ -775,7 +817,7 @@ button, input, select {
   width: calc(100% - 32px);
   max-width: 408px;
   height: 62px;
-  z-index: 40;
+  z-index: 30;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   padding: 5px;
@@ -785,6 +827,13 @@ button, input, select {
   -webkit-backdrop-filter: blur(24px);
   border: 1px solid var(--border);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.sheet-open .floating-dock {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(16px);
 }
 
 [data-theme="light"] .floating-dock {
@@ -818,48 +867,83 @@ button, input, select {
 }
 
 /* =========================================================================
-   BOTTOM SHEET & FORMS
+   BOTTOM SHEET & FORMS (Smooth Spring + Swipe-Down Gesture, Zero Overlap)
    ========================================================================= */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(5px);
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: fadeIn 0.16s ease;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.24s ease, visibility 0.24s ease;
 }
 
-.sheet-backdrop[hidden] { display: none; }
+.sheet-backdrop.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.sheet-backdrop.is-dragging {
+  transition: none;
+}
 
 .sheet {
   width: 100%;
   max-width: 440px;
-  max-height: 90dvh;
+  max-height: 88dvh;
   background: var(--bg-sheet);
   border-top-left-radius: 26px;
   border-top-right-radius: 26px;
   border-top: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
-  animation: slideUp 0.22s cubic-bezier(0.2, 0.9, 0.2, 1);
+  transform: translateY(104%);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  overscroll-behavior: contain;
+}
+
+.sheet-backdrop.is-open .sheet {
+  transform: translateY(0);
+}
+
+.sheet.is-dragging {
+  transition: none;
+}
+
+.sheet-drag-zone {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 0;
+}
+
+.sheet-drag-zone:active {
+  cursor: grabbing;
 }
 
 .sheet-handle {
-  width: 36px;
+  width: 40px;
   height: 4px;
   border-radius: 4px;
   background: var(--border-strong);
-  margin: 10px auto 4px;
+  margin: 10px auto 6px;
 }
 
 .sheet-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 20px 14px;
+  padding: 4px 20px 14px;
   border-bottom: 1px solid var(--divider);
 }
 
@@ -872,10 +956,33 @@ button, input, select {
 .sheet-body {
   padding: 18px 20px calc(24px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
+
+.balance-diff-box {
+  padding: 13px 15px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.balance-diff-box strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.balance-diff-box.is-expense strong { color: var(--coral); }
+.balance-diff-box.is-income strong { color: var(--lime); }
 
 .field {
   display: flex;
@@ -1005,7 +1112,7 @@ button, input, select {
   top: calc(16px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 90;
+  z-index: 140;
   pointer-events: none;
   width: min(88vw, 340px);
 }
@@ -1020,7 +1127,15 @@ button, input, select {
   font-weight: 500;
   text-align: center;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  animation: toastEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes viewEnter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toastEnter {
+  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}

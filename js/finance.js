@@ -33,9 +33,6 @@ export function getDaysInMonth(monthKey) {
   return new Date(y, m, 0).getDate();
 }
 
-/**
- * Formats BYN cleanly: keeps kopecks (e.g. 9,50) when present, omits ,00 for whole sums (e.g. 1 050).
- */
 export function formatNumber(amount) {
   const num = Number(amount) || 0;
   const rounded = Math.round(num * 100) / 100;
@@ -103,7 +100,8 @@ export function computeMonthMetrics(state, monthKey) {
     .filter((tx) => tx.date && tx.date.startsWith(monthKey))
     .sort((a, b) => (b.date.localeCompare(a.date) || b.id.localeCompare(a.id)));
 
-  let actualIncome = 0;
+  let regularIncome = 0;
+  let adjustmentIncome = 0;
   let actualExpense = 0;
   let actualSaved = 0;
   let spentToday = 0;
@@ -115,7 +113,8 @@ export function computeMonthMetrics(state, monthKey) {
   for (const tx of monthTxs) {
     const amt = Number(tx.amount) || 0;
     if (tx.type === 'income') {
-      actualIncome += amt;
+      if (tx.isAdjustment) adjustmentIncome += amt;
+      else regularIncome += amt;
     } else if (tx.type === 'saving') {
       actualSaved += amt;
     } else if (tx.type === 'expense') {
@@ -134,6 +133,8 @@ export function computeMonthMetrics(state, monthKey) {
     }
   }
 
+  const actualIncome = regularIncome + adjustmentIncome;
+
   const fixedBills = plan.fixedBills || [];
   const totalFixedBills = fixedBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
   const paidFixedBills = fixedBills.filter((b) => b.paid).reduce((s, b) => s + (Number(b.amount) || 0), 0);
@@ -142,11 +143,16 @@ export function computeMonthMetrics(state, monthKey) {
   const plannedIncome = Number(plan.plannedIncome) || 0;
   const savingsTarget = Number(plan.savingsTarget) || 0;
 
-  const incomeBase = Math.max(plannedIncome, actualIncome);
+  // Keeps balance reconciliation exact even when actualIncome < plannedIncome
+  const incomeBase = Math.max(plannedIncome, regularIncome) + adjustmentIncome;
   const reservedSavings = Math.max(savingsTarget, actualSaved);
 
+  // Actual money currently available (on card/cash) before unpaid future bills
+  const currentBalance = Math.round((incomeBase - paidFixedBills - actualSaved - actualExpense) * 100) / 100;
+
+  // Spendable flexible pool for the month after reserving all fixed bills and savings target
   const flexibleBudget = Math.max(0, incomeBase - reservedSavings - totalFixedBills);
-  const flexibleRemaining = flexibleBudget - actualExpense;
+  const flexibleRemaining = Math.round((flexibleBudget - actualExpense) * 100) / 100;
 
   let dailyAllowance = 0;
   let safeTodayLeft = 0;
@@ -199,7 +205,6 @@ export function computeMonthMetrics(state, monthKey) {
     .filter((b) => !b.paid)
     .sort((a, b) => (a.day || 31) - (b.day || 31));
 
-  // 6 intervals across the month for smooth trend wave
   const buckets = [];
   const bucketLabels = [];
   const bucketCount = 6;
@@ -224,6 +229,7 @@ export function computeMonthMetrics(state, monthKey) {
     plannedIncome,
     actualIncome,
     incomeBase,
+    currentBalance,
     savingsTarget,
     actualSaved,
     reservedSavings,
@@ -252,9 +258,6 @@ export function computeMonthMetrics(state, monthKey) {
   };
 }
 
-/**
- * Clean BYN rounding (to nearest 10 Br) for 50/30/20 auto-plan
- */
 export function build503020Limits(plannedIncome, totalFixedBills, savingsRatio = 0.20) {
   const savingsTarget = Math.round((plannedIncome * savingsRatio) / 10) * 10;
   const flexible = Math.max(0, plannedIncome - savingsTarget - totalFixedBills);

@@ -806,6 +806,16 @@ button, input, select {
   border: 1px solid var(--border);
 }
 
+.segmented-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.tx-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .seg-btn {
   border: none;
   background: transparent;
@@ -842,7 +852,7 @@ button, input, select {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-surface);
-  font-size: 14px;
+  font-size: 16px;
   outline: none;
 }
 
@@ -1087,9 +1097,15 @@ body.sheet-open .floating-dock {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-input);
-  font-size: 15px;
+  font-size: 16px;
   outline: none;
   transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+[role="button"]:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
 }
 
 .input:focus, .select:focus {

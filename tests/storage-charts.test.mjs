@@ -1,0 +1,91 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { normalizeState, parseImportedJSON } from '../js/storage.js';
+import { renderSegmentedRing, renderSplineWave } from '../js/charts.js';
+import { esc, parseAmountValue, sanitizeColor } from '../js/utils.js';
+
+describe('Storage normalization and JSON import validation', () => {
+  it('rejects null or array months in parseImportedJSON', () => {
+    assert.throws(() => parseImportedJSON(JSON.stringify({ transactions: [], months: null })));
+    assert.throws(() => parseImportedJSON(JSON.stringify({ transactions: [], months: [] })));
+    assert.throws(() => parseImportedJSON('not-json'));
+  });
+
+  it('normalizes payday, strips invalid colors, and migrates v3 unlinked saving txs into stashSaved', () => {
+    const v3Backup = {
+      version: 3,
+      isDemo: true,
+      stashSaved: 500,
+      settings: { theme: 'light', payday: 99 },
+      categories: [
+        { id: 'evil', name: '<img src=x onerror=alert(1)>', color: 'javascript:alert(1)', type: 'expense' }
+      ],
+      goals: [
+        { id: 'g1', name: 'Trip', target: 2000, saved: 300 }
+      ],
+      months: {
+        '2026-12': { plannedIncome: 2500, savingsTarget: 400, fixedBills: [], categoryLimits: {} }
+      },
+      transactions: [
+        { id: 't1', type: 'saving', amount: 200, categoryId: 'saving', goalId: 'g1', date: '2026-12-05', note: 'Linked' },
+        { id: 't2', type: 'saving', amount: 150, categoryId: 'saving', date: '2026-12-06', note: 'Unlinked' }
+      ]
+    };
+
+    const imported = parseImportedJSON(JSON.stringify(v3Backup));
+    assert.equal(imported.version, 4);
+    assert.equal(imported.isDemo, false);
+    assert.equal(imported.settings.payday, 31);
+    assert.equal(imported.categories[0].color, '#71717A');
+    // Unlinked 150 BYN tx migrated into stashSaved (500 + 150 = 650), linked tx stays inside g1.saved
+    assert.equal(imported.stashSaved, 650);
+  });
+
+  it('defaults missing payday to 1 during legacy normalization', () => {
+    const normalized = normalizeState({
+      version: 2,
+      settings: { theme: 'dark' },
+      months: {},
+      transactions: []
+    });
+    assert.equal(normalized.settings.payday, 1);
+  });
+});
+
+describe('Charts security and edge cases', () => {
+  it('escapes HTML payloads and avoids duplicate "Прочее" label in renderSegmentedRing', () => {
+    const stats = [
+      { id: 'other', name: 'Прочее', color: '#71717A', spent: 500 },
+      { id: 'groceries', name: '<b>Продукты</b>', color: 'red;background:url(x)', spent: 400 },
+      { id: 'cafes', name: 'Кафе', color: '#FFA94D', spent: 300 },
+      { id: 'transport', name: 'Транспорт', color: '#818CF8', spent: 200 },
+      { id: 'leisure', name: 'Отдых', color: '#D4FF52', spent: 10 },
+      { id: 'home', name: 'Дом', color: '#A5B4FC', spent: 5 }
+    ];
+    const html = renderSegmentedRing(stats, 1415);
+    assert.ok(!html.includes('<b>Продукты</b>'), 'HTML tags must be escaped');
+    assert.ok(html.includes('&lt;b&gt;Продукты&lt;/b&gt;'));
+    assert.ok(!html.includes('url(x)'), 'Invalid color must be sanitized');
+    assert.ok(html.includes('Остальные'), 'Overflow bucket should be labeled Остальные when Прочее is already in top 4');
+    assert.equal((html.match(/legend-name">Прочее</g) || []).length, 1);
+  });
+
+  it('escapes axis labels and sanitizes stroke color in renderSplineWave', () => {
+    const html = renderSplineWave([10, 20, 30], ['<script>', '2', '3'], 'evil');
+    assert.ok(!html.includes('<script>'));
+    assert.ok(html.includes('&lt;script&gt;'));
+    assert.ok(html.includes('stroke="#D4FF52"'));
+  });
+});
+
+describe('Utility helpers', () => {
+  it('parses comma/dot amounts and sanitizes values', () => {
+    assert.equal(parseAmountValue('1 234,56'), 1234.56);
+    assert.equal(parseAmountValue('99.999'), 100);
+    assert.ok(Number.isNaN(parseAmountValue('')));
+    assert.equal(sanitizeColor('#D4FF52'), '#D4FF52');
+    assert.equal(sanitizeColor('expression(1)'), '#71717A');
+    assert.equal(esc(`"a" & 'b'`), '&quot;a&quot; &amp; &#39;b&#39;');
+  });
+});

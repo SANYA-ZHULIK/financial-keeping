@@ -1,3 +1,5 @@
+import { esc, sanitizeColor } from './utils.js';
+
 /**
  * Clean, dot-free minimalist SVG charts.
  */
@@ -18,20 +20,31 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
     `;
   }
 
-  const top = sorted.slice(0, 4);
+  const top = sorted.slice(0, 4).map((item) => ({
+    ...item,
+    color: sanitizeColor(item.color)
+  }));
   const restSpent = sorted.slice(4).reduce((s, c) => s + c.spent, 0);
   const items = [...top];
   if (restSpent > 0) {
-    items.push({ id: '_rest', name: 'Прочее', color: '#5A5A62', spent: restSpent });
+    // Avoid duplicating "Прочее" when the 'other' category is already in top 4
+    const hasOtherInTop = items.some((i) => i.id === 'other' || i.name === 'Прочее');
+    items.push({
+      id: '_rest',
+      name: hasOtherInTop ? 'Остальные' : 'Прочее',
+      color: '#5A5A62',
+      spent: restSpent
+    });
   }
 
-  const gapPx = items.length > 1 ? 16 : 0;
+  const baseGapPx = items.length > 1 ? 16 : 0;
   let offset = 0;
 
   const arcs = items.map((item) => {
     const share = item.spent / totalExpense;
     const rawLen = share * circ;
-    const dash = Math.max(4, rawLen - gapPx);
+    const effectiveGap = items.length > 1 ? Math.min(baseGapPx, rawLen * 0.45) : 0;
+    const dash = Math.max(2, rawLen - effectiveGap);
     const arc = `
       <circle
         cx="${size / 2}"
@@ -41,7 +54,7 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
         stroke="${item.color}"
         stroke-width="${stroke}"
         stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}"
-        stroke-dashoffset="${(-offset - gapPx / 2).toFixed(1)}"
+        stroke-dashoffset="${(-offset - effectiveGap / 2).toFixed(1)}"
         stroke-linecap="round"
       />
     `;
@@ -60,7 +73,7 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
         </svg>
         <div class="ring-center">
           <span class="ring-pct num">${topPct}%</span>
-          <span class="ring-sub">${items[0].name}</span>
+          <span class="ring-sub">${esc(items[0].name)}</span>
         </div>
       </div>
 
@@ -71,7 +84,7 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
             <div class="bar-legend-item">
               <div class="bar-legend-left">
                 <span class="legend-swatch" style="background:${item.color}"></span>
-                <span class="legend-name">${item.name}</span>
+                <span class="legend-name">${esc(item.name)}</span>
               </div>
               <span class="legend-pct num">${pct}%</span>
             </div>
@@ -87,8 +100,9 @@ export function renderSplineWave(values, labels, strokeColor = '#D4FF52') {
   const height = 70;
   const padX = 6;
   const padY = 10;
+  const safeStroke = sanitizeColor(strokeColor, '#D4FF52');
 
-  const safeVals = values.length >= 2 ? values : [0, 0, 0, 0, 0, 0];
+  const safeVals = values.length >= 2 ? values.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0)) : [0, 0, 0, 0, 0, 0];
   const maxVal = Math.max(...safeVals, 1);
   const minVal = Math.min(...safeVals, 0);
   const span = Math.max(1, maxVal - minVal);
@@ -116,10 +130,10 @@ export function renderSplineWave(values, labels, strokeColor = '#D4FF52') {
 
   return `
     <svg width="100%" viewBox="0 0 ${width} ${height}" style="display:block; overflow:visible;">
-      <path d="${path}" fill="none" stroke="${strokeColor}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="${path}" fill="none" stroke="${safeStroke}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
     <div class="spline-axis">
-      ${labels.map((lbl, idx) => `<span class="${idx === labels.length - 1 ? 'active' : ''}">${lbl}</span>`).join('')}
+      ${labels.map((lbl, idx) => `<span class="${idx === labels.length - 1 ? 'active' : ''}">${esc(lbl)}</span>`).join('')}
     </div>
   `;
 }

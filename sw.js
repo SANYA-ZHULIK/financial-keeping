@@ -1,13 +1,23 @@
-const CACHE_NAME = 'finflow-v6';
+const CACHE_NAME = 'finflow-v7';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=6',
-  './js/app.js?v=6',
+  './css/styles.css?v=7',
+  './js/app.js?v=7',
+  './js/utils.js',
   './js/storage.js',
   './js/finance.js',
   './js/charts.js',
+  './js/ui/inputs.js',
+  './js/ui/sheet.js',
+  './js/views/shared.js',
+  './js/views/overview.js',
+  './js/views/plan.js',
+  './js/views/analytics.js',
+  './js/views/transactions.js',
+  './js/sheets/plan-sheets.js',
+  './js/sheets/transaction-sheets.js',
   './assets/icon.svg',
   './assets/icon-192.png',
   './assets/icon-512.png'
@@ -30,11 +40,18 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  // Bypass browser HTTP disk cache when online so iOS PWA gets fresh GitHub Pages updates immediately
-  const networkRequest = new Request(event.request, { cache: 'no-cache' });
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  const isNavigate = event.request.mode === 'navigate';
+
+  // Fetch directly with cache:'no-cache' without cloning a 'navigate' Request (which throws in spec-compliant browsers)
+  const networkFetch = isNavigate
+    ? fetch(event.request.url, { cache: 'no-cache' })
+    : fetch(event.request, { cache: 'no-cache' });
 
   event.respondWith(
-    fetch(networkRequest)
+    networkFetch
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();
@@ -42,6 +59,11 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('./index.html')))
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          return isNavigate ? caches.match('./index.html') : Response.error();
+        })
+      )
   );
 });

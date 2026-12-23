@@ -1,4 +1,5 @@
 import { CURRENCY, formatDateISO, getMonthKey } from './storage.js';
+import { sanitizeColor } from './utils.js';
 
 const MONTH_NAMES = [
   'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -38,6 +39,17 @@ export function normalizePayday(payday) {
   const n = parseInt(payday, 10);
   if (!Number.isFinite(n)) return 1;
   return Math.max(1, Math.min(31, n));
+}
+
+/**
+ * Computes chronological sort weight of a fixed bill's day-of-month inside a payday cycle.
+ * Example: for payday = 15 (Dec 15 -> Jan 14), day 20 comes before day 5.
+ */
+export function billCycleOrder(day, payday = 1) {
+  const pd = normalizePayday(payday);
+  const d = Math.max(1, Math.min(31, parseInt(day, 10) || 1));
+  if (pd === 1) return d;
+  return d >= pd ? d - pd : 31 + d;
 }
 
 /**
@@ -142,10 +154,9 @@ export function formatMoney(amount, showSign = false) {
   return `${text} ${CURRENCY}`;
 }
 
-export function formatShortDate(isoDate) {
-  const today = formatDateISO(new Date());
-  const yestDate = new Date();
-  yestDate.setDate(yestDate.getDate() - 1);
+export function formatShortDate(isoDate, nowDate = new Date()) {
+  const today = formatDateISO(nowDate);
+  const yestDate = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1);
   const yesterday = formatDateISO(yestDate);
 
   if (isoDate === today) return 'Сегодня';
@@ -154,7 +165,7 @@ export function formatShortDate(isoDate) {
   return `${d} ${MONTH_GEN_SHORT[m - 1]}`;
 }
 
-export function computeMonthMetrics(state, periodKey) {
+export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
   const payday = normalizePayday(state.settings?.payday);
   const bounds = getPeriodBounds(periodKey, payday);
   const plan = state.months[periodKey] || {
@@ -164,7 +175,7 @@ export function computeMonthMetrics(state, periodKey) {
     categoryLimits: {}
   };
 
-  const today = new Date();
+  const today = nowDate;
   const todayISO = formatDateISO(today);
   const totalDays = bounds.totalDays;
 
@@ -218,8 +229,13 @@ export function computeMonthMetrics(state, periodKey) {
       }
 
       if (mode === 'current') {
-        if (tx.date === todayISO) spentToday += amt;
-        else if (tx.date < todayISO) spentBeforeToday += amt;
+        if (tx.date === todayISO) {
+          // Balance sync catch-up expenses spread across remaining days instead of crashing today's limit
+          if (tx.isAdjustment) spentBeforeToday += amt;
+          else spentToday += amt;
+        } else if (tx.date < todayISO) {
+          spentBeforeToday += amt;
+        }
       }
     }
   }
@@ -227,6 +243,9 @@ export function computeMonthMetrics(state, periodKey) {
   const actualIncome = regularIncome + adjustmentIncome;
 
   const fixedBills = plan.fixedBills || [];
+  const sortedFixedBills = [...fixedBills].sort(
+    (a, b) => billCycleOrder(a.day, payday) - billCycleOrder(b.day, payday)
+  );
   const totalFixedBills = fixedBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
   const paidFixedBills = fixedBills.filter((b) => b.paid).reduce((s, b) => s + (Number(b.amount) || 0), 0);
   const unpaidFixedBills = totalFixedBills - paidFixedBills;
@@ -263,8 +282,8 @@ export function computeMonthMetrics(state, periodKey) {
       ? Object.values(plan.categoryLimits || {}).reduce((s, v) => s + (Number(v) || 0), 0)
       : actualExpense + avgDailySpend * Math.max(0, daysRemaining - 1);
 
-  const projectedEndBalance = incomeBase - totalFixedBills - reservedSavings - projectedMonthExpense;
-  const projectedTotalSavings = reservedSavings + projectedEndBalance;
+  const projectedEndBalance = Math.round((incomeBase - totalFixedBills - reservedSavings - projectedMonthExpense) * 100) / 100;
+  const projectedTotalSavings = Math.round((reservedSavings + projectedEndBalance) * 100) / 100;
   const totalCategoryLimits = Object.values(plan.categoryLimits || {}).reduce((s, v) => s + (Number(v) || 0), 0);
 
   const expenseCategories = state.categories.filter((c) => c.type === 'expense');
@@ -277,6 +296,7 @@ export function computeMonthMetrics(state, periodKey) {
     else if (limit > 0 && pct >= 80) status = 'warn';
     return {
       ...cat,
+      color: sanitizeColor(cat.color),
       spent,
       limit,
       remaining: limit - spent,
@@ -288,29 +308,49 @@ export function computeMonthMetrics(state, periodKey) {
   const plannedSavingsRate = incomeBase > 0 ? Math.round((savingsTarget / incomeBase) * 100) : 0;
   const actualSavingsProgress = savingsTarget > 0 ? Math.min(100, Math.round((actualSaved / savingsTarget) * 100)) : 0;
 
-  const upcomingBills = fixedBills
-    .filter((b) => !b.paid)
-    .sort((a, b) => (a.day || 31) - (b.day || 31));
+  const upcomingBills = sortedFixedBills.filter((b) => !b.paid);
 
-  // 6 intervals across the exact payday period
+  // 6 intervals across the exact payday period (actual spending + projected cumulative savings)
   const buckets = [];
+  const projectedSavingsBuckets = [];
   const bucketLabels = [];
   const bucketCount = 6;
   const step = totalDays / bucketCount;
+  const netAfterFixed = incomeBase - totalFixedBills;
+  const dailyProjectedExpense = mode === 'future'
+    ? projectedMonthExpense / Math.max(1, totalDays)
+    : avgDailySpend;
+
+  let cumProjectedExpense = 0;
   for (let i = 0; i < bucketCount; i++) {
     const startIdx = Math.floor(i * step);
-    const endIdx = Math.min(totalDays, Math.floor((i + 1) * step));
+    const endIdx = i === bucketCount - 1 ? totalDays : Math.min(totalDays, Math.floor((i + 1) * step));
     let sum = 0;
-    for (let d = startIdx; d < endIdx; d++) sum += spentByDay[d] || 0;
-    buckets.push(sum);
+    for (let d = startIdx; d < endIdx; d++) {
+      const dayActual = spentByDay[d] || 0;
+      sum += dayActual;
+      if (mode === 'past' || (mode === 'current' && d < daysElapsed)) {
+        cumProjectedExpense += dayActual;
+      } else {
+        cumProjectedExpense += dailyProjectedExpense;
+      }
+    }
+    buckets.push(Math.round(sum * 100) / 100);
+
+    const frac = endIdx / Math.max(1, totalDays);
+    const projectedAtPoint = Math.round((netAfterFixed * frac - cumProjectedExpense) * 100) / 100;
+    projectedSavingsBuckets.push(Math.max(0, projectedAtPoint));
+
     const labelDate = new Date(bounds.startDate.getFullYear(), bounds.startDate.getMonth(), bounds.startDate.getDate() + startIdx);
     bucketLabels.push(`${labelDate.getDate()} ${MONTH_GEN_SHORT[labelDate.getMonth()]}`);
   }
 
-  const allTimeSavedTxs = state.transactions
-    .filter((tx) => tx.type === 'saving')
-    .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
-  const totalSavingsStash = Math.round(((Number(state.stashSaved) || 0) + allTimeSavedTxs) * 100) / 100;
+  // Unified piggy bank: allocated goal balances + unallocated stashSaved
+  const goalsSavedTotal = Math.round(
+    (state.goals || []).reduce((s, g) => s + Math.max(0, Number(g.saved) || 0), 0) * 100
+  ) / 100;
+  const unallocatedStash = Math.round(Math.max(0, Number(state.stashSaved) || 0) * 100) / 100;
+  const totalSavingsStash = Math.round((goalsSavedTotal + unallocatedStash) * 100) / 100;
 
   return {
     monthKey: periodKey,
@@ -323,16 +363,20 @@ export function computeMonthMetrics(state, periodKey) {
     plan,
     monthTxs,
     plannedIncome,
+    regularIncome,
+    adjustmentIncome,
     actualIncome,
     incomeBase,
     currentBalance,
     savingsTarget,
     actualSaved,
+    goalsSavedTotal,
+    unallocatedStash,
     totalSavingsStash,
     reservedSavings,
     plannedSavingsRate,
     actualSavingsProgress,
-    fixedBills,
+    fixedBills: sortedFixedBills,
     totalFixedBills,
     paidFixedBills,
     unpaidFixedBills,
@@ -351,6 +395,7 @@ export function computeMonthMetrics(state, periodKey) {
     categoryStats,
     spentByDay,
     splineBuckets: buckets,
+    projectedSavingsBuckets,
     splineLabels: bucketLabels
   };
 }

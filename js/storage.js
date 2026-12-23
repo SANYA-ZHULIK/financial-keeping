@@ -1,5 +1,8 @@
+import { sanitizeColor } from './utils.js';
+
 const STORAGE_KEY = 'finflow_byn_v1';
 const LEGACY_KEY = 'finflow_state_v1';
+const CURRENT_VERSION = 4;
 
 export const CURRENCY = 'BYN';
 
@@ -47,9 +50,9 @@ export function createEmptyMonthPlan() {
 
 export function createEmptyState() {
   return {
-    version: 3,
+    version: CURRENT_VERSION,
     isDemo: false,
-    stashSaved: 0, // Stable savings already set aside outside this month's cashflow
+    stashSaved: 0, // Unallocated piggy-bank savings outside individual goals
     settings: {
       currency: CURRENCY,
       theme: 'dark',
@@ -64,8 +67,7 @@ export function createEmptyState() {
   };
 }
 
-export function createDemoState() {
-  const now = new Date();
+export function createDemoState(now = new Date()) {
   const monthKey = getMonthKey(now);
   const year = now.getFullYear();
   const month = now.getMonth();
@@ -77,9 +79,9 @@ export function createDemoState() {
   };
 
   return {
-    version: 3,
+    version: CURRENT_VERSION,
     isDemo: true,
-    stashSaved: 3200,
+    stashSaved: 350,
     settings: {
       currency: CURRENCY,
       theme: 'dark',
@@ -87,7 +89,7 @@ export function createDemoState() {
     },
     categories: structuredClone(DEFAULT_CATEGORIES),
     goals: [
-      { id: 'goal_cushion', name: 'Подушка безопасности', target: 10000, saved: 3650 },
+      { id: 'goal_cushion', name: 'Подушка безопасности', target: 10000, saved: 2250 },
       { id: 'goal_trip', name: 'Отпуск', target: 4500, saved: 1400 }
     ],
     months: {
@@ -127,6 +129,131 @@ export function createDemoState() {
   };
 }
 
+function isPlainObject(val) {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function sanitizeCategories(cats) {
+  if (!Array.isArray(cats) || cats.length === 0) {
+    return structuredClone(DEFAULT_CATEGORIES);
+  }
+  const clean = cats
+    .filter((c) => isPlainObject(c) && typeof c.id === 'string' && c.id.trim() && typeof c.name === 'string')
+    .map((c) => ({
+      id: c.id.trim(),
+      name: c.name.trim() || 'Категория',
+      color: sanitizeColor(c.color),
+      type: c.type === 'income' ? 'income' : 'expense'
+    }));
+  return clean.length > 0 ? clean : structuredClone(DEFAULT_CATEGORIES);
+}
+
+function sanitizeGoals(goals) {
+  if (!Array.isArray(goals)) return [];
+  return goals
+    .filter((g) => isPlainObject(g) && typeof g.name === 'string' && g.name.trim())
+    .map((g) => ({
+      id: typeof g.id === 'string' && g.id.trim() ? g.id.trim() : uid('goal'),
+      name: g.name.trim(),
+      target: Math.max(0, Math.round((Number(g.target) || 0) * 100) / 100),
+      saved: Math.max(0, Math.round((Number(g.saved) || 0) * 100) / 100)
+    }));
+}
+
+function sanitizeTransactions(txs) {
+  if (!Array.isArray(txs)) return [];
+  const validTypes = new Set(['expense', 'income', 'saving']);
+  return txs
+    .filter((tx) => isPlainObject(tx) && validTypes.has(tx.type) && Number.isFinite(Number(tx.amount)) && Number(tx.amount) > 0 && typeof tx.date === 'string')
+    .map((tx) => ({
+      id: typeof tx.id === 'string' && tx.id.trim() ? tx.id.trim() : uid('tx'),
+      type: tx.type,
+      amount: Math.round(Number(tx.amount) * 100) / 100,
+      categoryId: typeof tx.categoryId === 'string' && tx.categoryId.trim() ? tx.categoryId.trim() : (tx.type === 'saving' ? 'saving' : 'other'),
+      ...(tx.goalId ? { goalId: String(tx.goalId) } : {}),
+      date: tx.date,
+      note: typeof tx.note === 'string' ? tx.note : '',
+      ...(tx.isAdjustment ? { isAdjustment: true } : {})
+    }));
+}
+
+function sanitizeMonths(months) {
+  if (!isPlainObject(months)) return {};
+  const result = {};
+  for (const [key, plan] of Object.entries(months)) {
+    if (!/^\d{4}-\d{2}$/.test(key) || !isPlainObject(plan)) continue;
+    const rawBills = Array.isArray(plan.fixedBills) ? plan.fixedBills : [];
+    const fixedBills = rawBills
+      .filter((b) => isPlainObject(b) && typeof b.name === 'string' && b.name.trim())
+      .map((b) => ({
+        id: typeof b.id === 'string' && b.id.trim() ? b.id.trim() : uid('bill'),
+        name: b.name.trim(),
+        amount: Math.max(0, Math.round((Number(b.amount) || 0) * 100) / 100),
+        day: Math.max(1, Math.min(31, parseInt(b.day, 10) || 1)),
+        paid: Boolean(b.paid)
+      }));
+
+    const categoryLimits = {};
+    if (isPlainObject(plan.categoryLimits)) {
+      for (const [catId, limit] of Object.entries(plan.categoryLimits)) {
+        const num = Number(limit);
+        if (Number.isFinite(num) && num >= 0) {
+          categoryLimits[catId] = Math.round(num * 100) / 100;
+        }
+      }
+    }
+
+    result[key] = {
+      plannedIncome: Math.max(0, Math.round((Number(plan.plannedIncome) || 0) * 100) / 100),
+      savingsTarget: Math.max(0, Math.round((Number(plan.savingsTarget) || 0) * 100) / 100),
+      fixedBills,
+      categoryLimits
+    };
+  }
+  return result;
+}
+
+export function normalizeState(rawData, { forceNonDemo = false } = {}) {
+  if (!isPlainObject(rawData)) {
+    return createEmptyState();
+  }
+
+  const prevVersion = Number(rawData.version) || 1;
+  const rawPayday = parseInt(rawData.settings?.payday, 10);
+  const payday = Number.isFinite(rawPayday) ? Math.max(1, Math.min(31, rawPayday)) : 1;
+
+  const goals = sanitizeGoals(rawData.goals);
+  const transactions = sanitizeTransactions(rawData.transactions);
+  let stashSaved = Number(rawData.stashSaved) || 0;
+
+  // Migrate v1-v3 -> v4: unify piggy bank total = sum(goals.saved) + unallocated stashSaved.
+  // Preserve any historical saving transactions not linked to an existing goal.
+  if (prevVersion < 4) {
+    const goalIds = new Set(goals.map((g) => g.id));
+    const unlinkedSavedTxs = transactions
+      .filter((tx) => tx.type === 'saving' && (!tx.goalId || !goalIds.has(tx.goalId)))
+      .reduce((s, tx) => s + tx.amount, 0);
+    stashSaved = Math.max(0, Math.round((stashSaved + unlinkedSavedTxs) * 100) / 100);
+  } else {
+    stashSaved = Math.max(0, Math.round(stashSaved * 100) / 100);
+  }
+
+  return {
+    version: CURRENT_VERSION,
+    isDemo: forceNonDemo ? false : Boolean(rawData.isDemo),
+    stashSaved,
+    settings: {
+      theme: rawData.settings?.theme === 'light' ? 'light' : 'dark',
+      currency: CURRENCY,
+      payday
+    },
+    categories: sanitizeCategories(rawData.categories),
+    goals,
+    months: sanitizeMonths(rawData.months),
+    transactions
+  };
+}
+
 export function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -134,12 +261,10 @@ export function loadState() {
       const legacyRaw = localStorage.getItem(LEGACY_KEY);
       if (legacyRaw) {
         const legacy = JSON.parse(legacyRaw);
-        if (legacy && !legacy.isDemo && Array.isArray(legacy.transactions) && legacy.transactions.length > 0) {
-          legacy.version = 3;
-          legacy.stashSaved = Number(legacy.stashSaved) || 0;
-          legacy.settings = { theme: legacy.settings?.theme || 'dark', currency: CURRENCY };
-          saveState(legacy);
-          return legacy;
+        if (isPlainObject(legacy) && !legacy.isDemo && Array.isArray(legacy.transactions) && legacy.transactions.length > 0) {
+          const migrated = normalizeState(legacy, { forceNonDemo: true });
+          saveState(migrated);
+          return migrated;
         }
       }
       const demo = createDemoState();
@@ -147,21 +272,11 @@ export function loadState() {
       return demo;
     }
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') {
-      return createEmptyState();
+    const normalized = normalizeState(parsed);
+    if ((Number(parsed?.version) || 0) < CURRENT_VERSION) {
+      saveState(normalized);
     }
-    parsed.version = 3;
-    parsed.stashSaved = Number(parsed.stashSaved) || 0;
-    const rawPayday = parseInt(parsed.settings?.payday, 10);
-    const payday = Number.isFinite(rawPayday) ? Math.max(1, Math.min(31, rawPayday)) : 1;
-    parsed.settings = { theme: 'dark', ...(parsed.settings || {}), currency: CURRENCY, payday };
-    parsed.categories = Array.isArray(parsed.categories) && parsed.categories.length
-      ? parsed.categories
-      : structuredClone(DEFAULT_CATEGORIES);
-    parsed.goals = Array.isArray(parsed.goals) ? parsed.goals : [];
-    parsed.months = parsed.months && typeof parsed.months === 'object' ? parsed.months : {};
-    parsed.transactions = Array.isArray(parsed.transactions) ? parsed.transactions : [];
-    return parsed;
+    return normalized;
   } catch (err) {
     console.error('Failed to load state:', err);
     return createEmptyState();
@@ -214,21 +329,8 @@ export function exportStateJSON(state) {
 
 export function parseImportedJSON(text) {
   const data = JSON.parse(text);
-  if (!data || typeof data !== 'object' || !Array.isArray(data.transactions) || typeof data.months !== 'object') {
+  if (!isPlainObject(data) || !Array.isArray(data.transactions) || !isPlainObject(data.months)) {
     throw new Error('Неверный формат файла резервной копии');
   }
-  data.version = 3;
-  data.isDemo = false;
-  data.stashSaved = Number(data.stashSaved) || 0;
-  const impPayday = parseInt(data.settings?.payday, 10);
-  data.settings = {
-    theme: data.settings?.theme || 'dark',
-    currency: CURRENCY,
-    payday: Number.isFinite(impPayday) ? Math.max(1, Math.min(31, impPayday)) : 1
-  };
-  data.categories = Array.isArray(data.categories) && data.categories.length
-    ? data.categories
-    : structuredClone(DEFAULT_CATEGORIES);
-  data.goals = Array.isArray(data.goals) ? data.goals : [];
-  return data;
+  return normalizeState(data, { forceNonDemo: true });
 }

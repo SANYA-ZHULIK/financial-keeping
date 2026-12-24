@@ -43,7 +43,10 @@ export function clearSyncConfig() {
 }
 
 export function normalizeSupabaseUrl(url) {
-  return String(url || '').trim().replace(/\/+$/, '');
+  return String(url || '')
+    .trim()
+    .replace(/\/rest\/v1\/?.*$/i, '')
+    .replace(/\/+$/, '');
 }
 
 export function isSyncConfigured(cfg = loadSyncConfig()) {

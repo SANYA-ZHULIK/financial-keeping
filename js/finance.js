@@ -289,14 +289,15 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
   const unpaidFixedBills = totalFixedBills - paidFixedBills;
 
   const plannedIncome = Number(plan.plannedIncome) || 0;
+  const balanceOffset = Math.round((Number(plan.balanceOffset) || 0) * 100) / 100;
   const savingsTarget = Number(plan.savingsTarget) || 0;
 
   const incomeBase = Math.round((Math.max(plannedIncome, regularIncome) + adjustmentIncome) * 100) / 100;
   const reservedSavings = Math.max(savingsTarget, actualSaved);
   const remainingToSave = Math.round(Math.max(0, savingsTarget - actualSaved) * 100) / 100;
 
-  const currentBalance = Math.round((incomeBase - paidFixedBills - actualSaved - actualExpense) * 100) / 100;
-  const flexibleBudget = Math.round(Math.max(0, incomeBase - reservedSavings - totalFixedBills) * 100) / 100;
+  const currentBalance = Math.round((incomeBase + balanceOffset - paidFixedBills - actualSaved - actualExpense) * 100) / 100;
+  const flexibleBudget = Math.round(Math.max(0, incomeBase + balanceOffset - reservedSavings - totalFixedBills) * 100) / 100;
   // Exact live money free to spend until payday: currentBalance - remainingToSave - unpaidFixedBills
   const freeToSpendNow = Math.round((currentBalance - remainingToSave - unpaidFixedBills) * 100) / 100;
   const flexibleRemaining = freeToSpendNow;
@@ -323,7 +324,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
       ? Object.values(plan.categoryLimits || {}).reduce((s, v) => s + (Number(v) || 0), 0)
       : actualExpense + avgDailySpend * Math.max(0, daysRemaining - 1);
 
-  const projectedEndBalance = Math.round((incomeBase - totalFixedBills - reservedSavings - projectedMonthExpense) * 100) / 100;
+  const projectedEndBalance = Math.round((incomeBase + balanceOffset - totalFixedBills - reservedSavings - projectedMonthExpense) * 100) / 100;
   const projectedTotalSavings = Math.round((reservedSavings + projectedEndBalance) * 100) / 100;
   const totalCategoryLimits = Object.values(plan.categoryLimits || {}).reduce((s, v) => s + (Number(v) || 0), 0);
 
@@ -357,7 +358,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
   const bucketLabels = [];
   const bucketCount = 6;
   const step = totalDays / bucketCount;
-  const netAfterFixed = incomeBase - totalFixedBills;
+  const netAfterFixed = incomeBase + balanceOffset - totalFixedBills;
   const dailyProjectedExpense = mode === 'future'
     ? projectedMonthExpense / Math.max(1, totalDays)
     : avgDailySpend;
@@ -404,6 +405,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     plan,
     monthTxs,
     plannedIncome,
+    balanceOffset,
     regularIncome,
     adjustmentIncome,
     actualIncome,

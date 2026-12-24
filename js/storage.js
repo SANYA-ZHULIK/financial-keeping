@@ -42,6 +42,7 @@ export function formatDateISO(date = new Date()) {
 export function createEmptyMonthPlan() {
   return {
     plannedIncome: 0,
+    balanceOffset: 0,
     savingsTarget: 0,
     fixedBills: [],
     categoryLimits: {}
@@ -299,6 +300,7 @@ export function ensureMonthPlan(state, monthKey) {
       const prev = state.months[prevKey];
       state.months[monthKey] = {
         plannedIncome: prev.plannedIncome || 0,
+        balanceOffset: 0,
         savingsTarget: prev.savingsTarget || 0,
         fixedBills: (prev.fixedBills || []).map((b) => ({
           ...b,

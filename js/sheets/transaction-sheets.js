@@ -2,6 +2,7 @@ import {
   CURRENCY,
   createDemoState,
   createEmptyState,
+  ensureMonthPlan,
   exportStateJSON,
   formatDateISO,
   uid
@@ -32,46 +33,31 @@ function adjustSavingTarget(state, goalId, delta) {
   state.stashSaved = Math.max(0, Math.round(((Number(state.stashSaved) || 0) + delta) * 100) / 100);
 }
 
-// 1. Instant Balance Sync Sheet ("Обновить баланс")
+// 1. Instant Balance Sync Sheet ("Обновить баланс" — silent balance offset, zero fake transactions)
 export function openSyncBalanceSheet(ctx) {
   const state = ctx.getState();
-  const metrics = computeMonthMetrics(state, ctx.getCurrentMonthKey());
+  const periodKey = ctx.getCurrentMonthKey();
+  const metrics = computeMonthMetrics(state, periodKey);
   const currentBal = metrics.currentBalance;
-  const expenseCats = state.categories.filter((c) => c.type === 'expense');
-  const sheetBody = getSheetBody();
-  let pickedCatId = 'other';
-
-  const plannedIncomeHint = metrics.plannedIncome > metrics.regularIncome
-    ? `<span style="font-size:12px; color:var(--text-muted); line-height:1.4;">Расчётный баланс включает плановый доход (${formatMoney(metrics.plannedIncome)}). Корректировка плавно пересчитает дневной лимит на оставшиеся дни.</span>`
-    : `<span style="font-size:12px; color:var(--text-muted); line-height:1.4;">Корректировка учтёт разницу и плавно пересчитает дневной лимит на оставшиеся дни.</span>`;
 
   openSheet('Обновить баланс', `
     <form id="sync-balance-form" style="display:flex; flex-direction:column; gap:14px;">
       <div class="balance-diff-box">
-        <span>По расчёту сейчас</span>
+        <span>Баланс в Onyx сейчас</span>
         <strong class="num">${formatMoney(currentBal)}</strong>
       </div>
 
       <div class="field">
-        <label class="field-label">Сколько денег реально есть сейчас</label>
+        <label class="field-label">Реальная сумма на счёте сейчас</label>
         ${renderAmountField({ id: 'sync-new-balance', value: '', placeholder: '0', required: true })}
-        ${plannedIncomeHint}
+        <span style="font-size:12px; color:var(--text-muted); line-height:1.4;">
+          Не создаёт лишних записей в доходах и расходах — просто задаёт актуальный баланс и пересчитывает лимит до ЗП.
+        </span>
       </div>
 
       <div class="balance-diff-box" id="sync-preview-box">
-        <span>Разница</span>
+        <span>Изменение</span>
         <strong class="num">Введите текущую сумму</strong>
-      </div>
-
-      <div class="field" id="sync-cat-wrap" style="display:none;">
-        <label class="field-label">Категория неучтённого расхода</label>
-        <div class="chip-row" id="sync-cat-row">
-          ${expenseCats.map((c) => `
-            <button type="button" class="chip ${c.id === pickedCatId ? 'active' : ''}" data-sync-cat="${esc(c.id)}">
-              ${esc(c.name)}
-            </button>
-          `).join('')}
-        </div>
       </div>
 
       <button class="btn btn-primary" type="submit">Обновить баланс</button>
@@ -80,22 +66,12 @@ export function openSyncBalanceSheet(ctx) {
 
   const inputEl = document.getElementById('sync-new-balance');
   const previewBox = document.getElementById('sync-preview-box');
-  const catWrap = document.getElementById('sync-cat-wrap');
-
-  sheetBody.querySelectorAll('[data-sync-cat]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      pickedCatId = btn.dataset.syncCat;
-      sheetBody.querySelectorAll('[data-sync-cat]').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-    });
-  });
 
   function refreshPreview() {
     const raw = inputEl.value.trim();
     if (raw === '') {
       previewBox.className = 'balance-diff-box';
-      previewBox.innerHTML = `<span>Разница</span><strong class="num">Введите текущую сумму</strong>`;
-      catWrap.style.display = 'none';
+      previewBox.innerHTML = `<span>Изменение</span><strong class="num">Введите текущую сумму</strong>`;
       return;
     }
     const target = parseAmountValue(raw);
@@ -105,15 +81,12 @@ export function openSyncBalanceSheet(ctx) {
     if (Math.abs(diff) < 0.01) {
       previewBox.className = 'balance-diff-box';
       previewBox.innerHTML = `<span>Статус</span><strong>Баланс уже совпадает</strong>`;
-      catWrap.style.display = 'none';
     } else if (diff < 0) {
       previewBox.className = 'balance-diff-box is-expense';
-      previewBox.innerHTML = `<span>Запишется расход</span><strong class="num">−${formatMoney(Math.abs(diff))}</strong>`;
-      catWrap.style.display = 'flex';
+      previewBox.innerHTML = `<span>Корректировка баланса</span><strong class="num">−${formatMoney(Math.abs(diff))}</strong>`;
     } else {
       previewBox.className = 'balance-diff-box is-income';
-      previewBox.innerHTML = `<span>Запишется пополнение</span><strong class="num">+${formatMoney(diff)}</strong>`;
-      catWrap.style.display = 'none';
+      previewBox.innerHTML = `<span>Корректировка баланса</span><strong class="num">+${formatMoney(diff)}</strong>`;
     }
   }
 
@@ -131,31 +104,8 @@ export function openSyncBalanceSheet(ctx) {
       return;
     }
 
-    const txDate = metrics.mode === 'current'
-      ? formatDateISO(new Date())
-      : metrics.bounds.startISO;
-
-    if (diff < 0) {
-      state.transactions.push({
-        id: uid('tx'),
-        type: 'expense',
-        amount: Math.abs(diff),
-        categoryId: pickedCatId,
-        date: txDate,
-        note: 'Корректировка баланса',
-        isAdjustment: true
-      });
-    } else {
-      state.transactions.push({
-        id: uid('tx'),
-        type: 'income',
-        amount: diff,
-        categoryId: 'other_inc',
-        date: txDate,
-        note: 'Корректировка баланса',
-        isAdjustment: true
-      });
-    }
+    const plan = ensureMonthPlan(state, periodKey);
+    plan.balanceOffset = Math.round(((Number(plan.balanceOffset) || 0) + diff) * 100) / 100;
 
     state.isDemo = false;
     closeSheet();

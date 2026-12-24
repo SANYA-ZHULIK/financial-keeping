@@ -576,7 +576,7 @@ export function openQuickSetupSheet(ctx) {
     const newPeriodKey = getCurrentPeriodKey(new Date(), pd);
     ctx.setCurrentMonthKey(newPeriodKey);
     const plan = ensureMonthPlan(state, newPeriodKey);
-    plan.plannedIncome = bal;
+    plan.balanceOffset = bal;
     plan.savingsTarget = save;
     state.isDemo = false;
 

@@ -177,6 +177,43 @@ describe('computeMonthMetrics financial logic', () => {
     assert.equal(m2.freeToSpendNow, 509.14);
   });
 
+  it('applies silent balanceOffset reconciliation without creating fake expenses or incomes', () => {
+    const state = createEmptyState();
+    state.settings.payday = 20;
+    const now = new Date(2026, 11, 24);
+    const pk = getCurrentPeriodKey(now, 20);
+    state.months[pk] = {
+      plannedIncome: 0,
+      balanceOffset: 1009.14,
+      savingsTarget: 500,
+      fixedBills: [],
+      categoryLimits: {}
+    };
+
+    const m1 = computeMonthMetrics(state, pk, now);
+    assert.equal(m1.currentBalance, 1009.14);
+    assert.equal(m1.actualExpense, 0);
+    assert.equal(m1.actualIncome, 0);
+    assert.equal(m1.freeToSpendNow, 509.14);
+
+    // User reconciles balance down to 900 without adding any transaction
+    state.months[pk].balanceOffset = Math.round((state.months[pk].balanceOffset + (900 - m1.currentBalance)) * 100) / 100;
+    const m2 = computeMonthMetrics(state, pk, now);
+    assert.equal(m2.currentBalance, 900);
+    assert.equal(m2.actualExpense, 0);
+    assert.equal(m2.actualIncome, 0);
+    assert.equal(m2.freeToSpendNow, 400);
+
+    // Subsequent real expense & income still apply 1:1 to currentBalance
+    state.transactions.push({ id: 't1', type: 'expense', amount: 25, categoryId: 'groceries', date: '2026-12-24' });
+    state.transactions.push({ id: 't2', type: 'income', amount: 100, categoryId: 'freelance', date: '2026-12-24' });
+    const m3 = computeMonthMetrics(state, pk, now);
+    assert.equal(m3.currentBalance, 975);
+    assert.equal(m3.actualExpense, 25);
+    assert.equal(m3.actualIncome, 100);
+    assert.equal(m3.freeToSpendNow, 475);
+  });
+
   it('builds 50/30/20 limits rounded to 10 BYN', () => {
     const res = build503020Limits(3000, 1000, 0.2);
     assert.equal(res.savingsTarget, 600);

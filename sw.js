@@ -1,12 +1,13 @@
-const CACHE_NAME = 'finflow-v8';
+const CACHE_NAME = 'finflow-v9';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=8',
-  './js/app.js?v=8',
+  './css/styles.css?v=9',
+  './js/app.js?v=9',
   './js/utils.js',
   './js/storage.js',
+  './js/sync.js',
   './js/finance.js',
   './js/charts.js',
   './js/ui/inputs.js',
@@ -17,6 +18,7 @@ const ASSETS = [
   './js/views/analytics.js',
   './js/views/transactions.js',
   './js/sheets/plan-sheets.js',
+  './js/sheets/sync-sheet.js',
   './js/sheets/transaction-sheets.js',
   './assets/icon.svg',
   './assets/icon-192.png',

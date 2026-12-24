@@ -32,6 +32,11 @@ import {
   openSyncBalanceSheet,
   openTxSheet
 } from './sheets/transaction-sheets.js';
+import {
+  isSyncConfigured,
+  pushStateToSupabase,
+  syncWithSupabase
+} from './sync.js';
 
 let state = loadState();
 let activeTab = 'overview';
@@ -62,9 +67,57 @@ function applyTheme() {
   if (meta) meta.setAttribute('content', theme === 'light' ? '#F5F5F7' : '#0A0A0C');
 }
 
+let pushDebounceTimer = null;
+let isSyncRunning = false;
+let lastAutoSyncMs = 0;
+
+function pluralizeOps(n) {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${n} операция`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} операции`;
+  return `${n} операций`;
+}
+
+function scheduleCloudPush() {
+  if (!isSyncConfigured() || state.isDemo) return;
+  clearTimeout(pushDebounceTimer);
+  pushDebounceTimer = setTimeout(() => {
+    pushStateToSupabase(state).catch(() => {});
+  }, 900);
+}
+
+async function runSync({ silent = true, forceToast = false } = {}) {
+  if (isSyncRunning || !isSyncConfigured()) return;
+  isSyncRunning = true;
+  lastAutoSyncMs = Date.now();
+  try {
+    const res = await syncWithSupabase(state);
+    if (!res.skipped) {
+      if (res.pulledFromCloud || res.importedCount > 0) {
+        state = res.state;
+        currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
+        saveState(state);
+        render(false);
+      }
+      if (res.importedCount > 0) {
+        showToast(`Беларусбанк: +${pluralizeOps(res.importedCount)}`);
+      } else if (forceToast) {
+        showToast('Синхронизировано');
+      }
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message || 'Ошибка синхронизации');
+  } finally {
+    isSyncRunning = false;
+  }
+}
+
 function persistAndRender() {
+  state.updatedAt = new Date().toISOString();
   saveState(state);
   render(false);
+  scheduleCloudPush();
 }
 
 const appCtx = {
@@ -73,6 +126,7 @@ const appCtx = {
   getCurrentMonthKey: () => currentMonthKey,
   setCurrentMonthKey: (key) => { currentMonthKey = key; },
   persistAndRender,
+  runSync,
   openImportDialog: () => importFileInput.click()
 };
 
@@ -295,4 +349,13 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && isSyncConfigured() && Date.now() - lastAutoSyncMs > 5000) {
+    runSync({ silent: true });
+  }
+});
+
 render(false);
+if (isSyncConfigured()) {
+  runSync({ silent: true });
+}

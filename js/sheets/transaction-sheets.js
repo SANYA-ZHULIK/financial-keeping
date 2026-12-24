@@ -17,6 +17,8 @@ import { esc, parseAmountValue } from '../utils.js';
 import { renderAmountField } from '../ui/inputs.js';
 import { closeSheet, getSheetBody, openSheet, showToast, updateSheetContent } from '../ui/sheet.js';
 import { openPaydaySheet } from './plan-sheets.js';
+import { openSupabaseSheet } from './sync-sheet.js';
+import { isSyncConfigured } from '../sync.js';
 
 function adjustSavingTarget(state, goalId, delta) {
   if (goalId) {
@@ -333,7 +335,16 @@ export function openSettingsSheet(ctx) {
     const state = ctx.getState();
     const isDark = state.settings.theme !== 'light';
     const pd = normalizePayday(state.settings.payday);
+    const synced = isSyncConfigured();
     return `
+      <div class="field">
+        <label class="field-label">Автоподтягивание (Беларусбанк SMS)</label>
+        <button type="button" class="btn btn-secondary" id="btn-open-supabase" style="justify-content:space-between; padding:0 16px;">
+          <span>Supabase и SMS</span>
+          <span style="color:${synced ? 'var(--lime)' : 'var(--text-secondary)'}; font-size:13px;">${synced ? 'Подключено' : 'Настроить'}</span>
+        </button>
+      </div>
+
       <div class="field">
         <label class="field-label">Расчётный период (от ЗП до ЗП)</label>
         <button type="button" class="btn btn-secondary" id="btn-open-payday" style="justify-content:space-between; padding:0 16px;">
@@ -369,6 +380,10 @@ export function openSettingsSheet(ctx) {
   }
 
   function bindSettingsEvents() {
+    document.getElementById('btn-open-supabase').addEventListener('click', () => {
+      openSupabaseSheet(ctx);
+    });
+
     document.getElementById('btn-open-payday').addEventListener('click', () => {
       openPaydaySheet(ctx);
     });

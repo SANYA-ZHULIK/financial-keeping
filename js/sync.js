@@ -56,15 +56,20 @@ export async function callSupabaseRpc(cfg, fnName, params = {}, fetchImpl = glob
     throw new Error('Заполните URL, ключ и секретный пароль');
   }
 
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: cfg.anonKey
+  };
+  // Legacy anon JWT keys (eyJ...) also use Authorization Bearer; new sb_publishable_ keys use apikey only
+  if (cfg.anonKey.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${cfg.anonKey}`;
+  }
+
   let res;
   try {
     res = await fetchImpl(`${baseUrl}/rest/v1/rpc/${fnName}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: cfg.anonKey,
-        Authorization: `Bearer ${cfg.anonKey}`
-      },
+      headers,
       body: JSON.stringify({ p_secret: cfg.secret, ...params })
     });
   } catch {

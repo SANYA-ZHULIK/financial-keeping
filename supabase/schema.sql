@@ -59,7 +59,7 @@ create or replace function public._finflow_check_secret(p_secret text)
 returns boolean
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_expected text;
@@ -136,7 +136,7 @@ create or replace function public.finflow_ping(p_secret text)
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 begin
   if not public._finflow_check_secret(p_secret) then
@@ -160,7 +160,7 @@ create or replace function public.finflow_ingest_sms(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_clean text := trim(coalesce(p_text, ''));
@@ -270,7 +270,7 @@ create or replace function public.finflow_pull(p_secret text)
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_state jsonb;
@@ -318,7 +318,7 @@ create or replace function public.finflow_push(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 begin
   if not public._finflow_check_secret(p_secret) then

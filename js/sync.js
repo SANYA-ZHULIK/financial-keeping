@@ -93,7 +93,7 @@ export async function callSupabaseRpc(cfg, fnName, params = {}, fetchImpl = glob
       throw new Error('Неверный секретный пароль или anon key');
     }
     if (res.status === 404) {
-      throw new Error('Функция не найдена — проверьте выполнение SQL в Supabase');
+      throw new Error(msg ? `404: ${msg}` : 'Функция не найдена (404) — проверьте Exposed schemas: public');
     }
     throw new Error(msg || `Ошибка Supabase (${res.status})`);
   }

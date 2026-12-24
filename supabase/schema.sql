@@ -342,6 +342,8 @@ end;
 $$;
 
 -- Allow anon role to invoke only our secret-protected RPC endpoints
+grant usage on schema public to anon, authenticated;
+
 revoke all on public.finflow_config from anon, authenticated;
 revoke all on public.finflow_state from anon, authenticated;
 revoke all on public.finflow_sms_inbox from anon, authenticated;
@@ -350,3 +352,5 @@ grant execute on function public.finflow_ping(text) to anon, authenticated;
 grant execute on function public.finflow_ingest_sms(text, text, text) to anon, authenticated;
 grant execute on function public.finflow_pull(text) to anon, authenticated;
 grant execute on function public.finflow_push(text, jsonb, uuid[]) to anon, authenticated;
+
+notify pgrst, 'reload schema';

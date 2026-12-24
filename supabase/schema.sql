@@ -85,11 +85,27 @@ immutable
 as $$
 declare
   u text := upper(coalesce(p_text, ''));
+  v_mcc text[];
 begin
   if p_type = 'income' then
     if u ~ '(ZARPLAT|ЗАРПЛАТ|AVANS|АВАНС|SALARY)' then return 'salary'; end if;
     if u ~ '(CASHBACK|КЭШБЭК|BONUS|БОНУС|PROCENT|ПРОЦЕНТ)' then return 'cashback'; end if;
     return 'other_inc';
+  end if;
+
+  -- Check MCC code if present in bank SMS/alert
+  v_mcc := regexp_match(u, 'MCC[:\s#]*([0-9]{4})');
+  if v_mcc is not null then
+    case v_mcc[1]
+      when '5411', '5422', '5441', '5451', '5462', '5499' then return 'groceries';
+      when '5811', '5812', '5813', '5814' then return 'cafes';
+      when '4111', '4112', '4121', '4131', '4784', '5541', '5542', '7523' then return 'transport';
+      when '5912', '8011', '8021', '8042', '8062', '8071', '8099' then return 'health';
+      when '5200', '5211', '5251', '5712', '5719', '4814', '4899', '4900' then return 'home';
+      when '7832', '7922', '7941', '7991', '7997', '7999', '5815', '5816' then return 'leisure';
+      when '5300', '5311', '5331', '5611', '5621', '5651', '5661', '5691', '5732', '5941', '5977' then return 'shopping';
+      else null;
+    end case;
   end if;
 
   -- Groceries (Belarus popular chains)
@@ -189,17 +205,6 @@ begin
     return jsonb_build_object('ok', true, 'ignored', true, 'reason', 'otp_code');
   end if;
 
-  -- Deduplicate identical SMS within 2 minutes
-  select id into v_dup_id
-  from public.finflow_sms_inbox
-  where raw_text = v_clean
-    and created_at > now() - interval '2 minutes'
-  limit 1;
-
-  if v_dup_id is not null then
-    return jsonb_build_object('ok', true, 'duplicate', true, 'id', v_dup_id);
-  end if;
-
   -- Determine transaction type (income vs expense)
   if v_upper ~ '(ZACHISLEN|ЗАЧИСЛЕН|POPOLNEN|ПОПОЛНЕН|VOZVRAT|ВОЗВРАТ|POSTUPLEN|ПОСТУПЛЕН|CREDIT|ПРИХОД|ОТМЕНА)' then
     v_type := 'income';
@@ -208,18 +213,18 @@ begin
   end if;
 
   -- Extract card balance first (OSTATOK / DOSTUPNO / OST / BALANS)
-  v_bal_match := regexp_match(v_clean, '(?:OSTATOK|OST\.?|DOSTUPNO|BALANS|ОСТАТОК|ОСТ\.?|ДОСТУПНО|БАЛАНС)[:\s]*([0-9]+(?:[.,][0-9]{1,2})?)', 'i');
+  v_bal_match := regexp_match(v_clean, '(?:OSTATOK|OST\.?|DOSTUPNO|BALANS|ОСТАТОК|ОСТ\.?|ДОСТУПНО|БАЛАНС)[:\s]*([0-9][0-9[:space:]]*(?:[.,][0-9]{1,2})?)', 'i');
   if v_bal_match is not null then
-    v_balance := replace(v_bal_match[1], ',', '.')::numeric(12, 2);
+    v_balance := replace(regexp_replace(v_bal_match[1], '[[:space:]]+', '', 'g'), ',', '.')::numeric(12, 2);
   end if;
 
-  -- Extract operation amount (SUMMA / first amount followed by BYN)
-  v_amt_match := regexp_match(v_clean, '(?:SUMMA|СУММА|OPLATA|ОПЛАТА|SPISANIE|СПИСАНИЕ|ZACHISLENIE|ЗАЧИСЛЕНИЕ|POPOLNENIE|ПОПОЛНЕНИЕ)[:\s]*([0-9]+(?:[.,][0-9]{1,2})?)\s*(?:BYN|БР|Р\.?)?', 'i');
+  -- Extract operation amount (SUMMA / first amount followed by BYN; supports spaces in thousands)
+  v_amt_match := regexp_match(v_clean, '(?:SUMMA|СУММА|OPLATA|ОПЛАТА|SPISANIE|СПИСАНИЕ|ZACHISLENIE|ЗАЧИСЛЕНИЕ|POPOLNENIE|ПОПОЛНЕНИЕ)[:\s]*(?:BYN|BR)?\s*([0-9][0-9[:space:]]*(?:[.,][0-9]{1,2})?)\s*(?:BYN|BR|БР|Р\.?)?', 'i');
   if v_amt_match is null then
-    v_amt_match := regexp_match(v_clean, '([0-9]+(?:[.,][0-9]{1,2})?)\s*BYN', 'i');
+    v_amt_match := regexp_match(v_clean, '([0-9][0-9[:space:]]*(?:[.,][0-9]{1,2})?)\s*(?:BYN|BR)', 'i');
   end if;
   if v_amt_match is not null then
-    v_amount := replace(v_amt_match[1], ',', '.')::numeric(12, 2);
+    v_amount := replace(regexp_replace(v_amt_match[1], '[[:space:]]+', '', 'g'), ',', '.')::numeric(12, 2);
   end if;
 
   -- Default to expense if we found a BYN amount without an explicit income keyword
@@ -227,10 +232,28 @@ begin
     v_type := 'expense';
   end if;
 
-  -- Extract merchant / place if present (BLR/MINSK/... or after BYN before OSTATOK)
-  v_place_match := regexp_match(v_clean, '(?:BYN)[,;\s]+([^.,;\n]+?)(?:\s+(?:OSTATOK|OST|DOSTUPNO|ОСТАТОК|ДОСТУПНО)|$)', 'i');
+  -- Deduplicate identical SMS OR same-amount/type operation within 3 minutes (prevents Apple Pay + SMS double entry)
+  select id into v_dup_id
+  from public.finflow_sms_inbox
+  where created_at > now() - interval '3 minutes'
+    and (
+      raw_text = v_clean
+      or (v_amount is not null and amount = v_amount and tx_type = v_type)
+    )
+  limit 1;
+
+  if v_dup_id is not null then
+    return jsonb_build_object('ok', true, 'duplicate', true, 'id', v_dup_id);
+  end if;
+
+  -- Extract merchant / place (supports "Место: ...", "SHOP 'EVROOPT'>MINSK>BY", or text after BYN)
+  v_place_match := regexp_match(v_clean, '(?:MESTO|МЕСТО)[:\s]+([^\n]+)', 'i');
+  if v_place_match is null then
+    v_place_match := regexp_match(v_clean, '(?:BYN|BR)[,;\s]+([^.,;\n]+?)(?:\s+(?:OSTATOK|OST|DOSTUPNO|ОСТАТОК|ДОСТУПНО)|$)', 'i');
+  end if;
   if v_place_match is not null then
-    v_note := left(trim(v_place_match[1]), 60);
+    v_note := regexp_replace(trim(v_place_match[1]), '>[A-ZА-Я0-9\s-]+>BY$', '', 'i');
+    v_note := left(trim(both ' ''".' from v_note), 60);
   end if;
   if v_note = '' then
     v_note := case when v_type = 'income' then 'Зачисление (Беларусбанк)' else 'Оплата (Беларусбанк)' end;

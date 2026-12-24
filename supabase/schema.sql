@@ -246,14 +246,23 @@ begin
     return jsonb_build_object('ok', true, 'duplicate', true, 'id', v_dup_id);
   end if;
 
-  -- Extract merchant / place (supports "Место: ...", "SHOP 'EVROOPT'>MINSK>BY", or text after BYN)
-  v_place_match := regexp_match(v_clean, '(?:MESTO|МЕСТО)[:\s]+([^\n]+)', 'i');
+  -- Extract merchant / place:
+  -- 1) Belarusbank SMS format: "... DATA 24.12.2026 23:15:13 A1.BY>MINSK>BY MCC:4814 ..."
+  -- 2) Explicit "Место: ..."
+  -- 3) Apple Pay format: "OPLATA 12,50 BYN EVROOPT"
+  v_place_match := regexp_match(v_clean, '(?:DATA|ДАТА)\s+[0-9]{2}\.[0-9]{2}\.[0-9]{4}(?:\s+[0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?\s+(.+?)(?:\s+MCC[:\s]|\s+OSTATOK|\s+OST\.?|\s+DOSTUPNO|\s+ОСТАТОК|$)', 'i');
   if v_place_match is null then
-    v_place_match := regexp_match(v_clean, '(?:BYN|BR)[,;\s]+([^.,;\n]+?)(?:\s+(?:OSTATOK|OST|DOSTUPNO|ОСТАТОК|ДОСТУПНО)|$)', 'i');
+    v_place_match := regexp_match(v_clean, '(?:MESTO|МЕСТО)[:\s]+([^\n]+)', 'i');
+  end if;
+  if v_place_match is null then
+    v_place_match := regexp_match(v_clean, '(?:BYN|BR)[,;\s]+([^.,;\n]+?)(?:\s+(?:KARTA|КАРТА|MCC|OSTATOK|OST|DOSTUPNO|ОСТАТОК|ДОСТУПНО)|$)', 'i');
   end if;
   if v_place_match is not null then
-    v_note := regexp_replace(trim(v_place_match[1]), '>[A-ZА-Я0-9\s-]+>BY$', '', 'i');
+    v_note := regexp_replace(trim(v_place_match[1]), '>[A-ZА-Я0-9\s._-]+>[A-Z]{2}$', '', 'i');
     v_note := left(trim(both ' ''".' from v_note), 60);
+    if upper(v_note) ~ '^KARTA\s*#' then
+      v_note := '';
+    end if;
   end if;
   if v_note = '' then
     v_note := case when v_type = 'income' then 'Зачисление (Беларусбанк)' else 'Оплата (Беларусбанк)' end;

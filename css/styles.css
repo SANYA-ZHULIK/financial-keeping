@@ -1079,6 +1079,86 @@ body.sheet-open .floating-dock {
 .balance-diff-box.is-expense strong { color: var(--coral); }
 .balance-diff-box.is-income strong { color: var(--lime); }
 
+/* Read-only Transaction Details Sheet */
+.tx-detail-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 2px 16px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.tx-detail-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+}
+
+.tx-detail-amount {
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+  color: var(--text-primary);
+}
+
+.tx-detail-amount.income { color: var(--lime); }
+.tx-detail-amount.saving { color: var(--amber); }
+
+.tx-detail-amount .unit {
+  font-size: 19px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  margin-left: 5px;
+}
+
+.tx-detail-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.tx-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--divider);
+  font-size: 14px;
+}
+
+.tx-detail-row:last-child {
+  border-bottom: none;
+}
+
+.tx-detail-key {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.tx-detail-val {
+  color: var(--text-primary);
+  font-weight: 500;
+  text-align: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.tx-detail-cat-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
 .field {
   display: flex;
   flex-direction: column;

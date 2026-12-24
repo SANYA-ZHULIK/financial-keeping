@@ -30,6 +30,7 @@ import {
 import {
   openSettingsSheet,
   openSyncBalanceSheet,
+  openTxDetailsSheet,
   openTxSheet
 } from './sheets/transaction-sheets.js';
 import {
@@ -212,7 +213,7 @@ function handleAction(target) {
     openQuickSetupSheet(appCtx);
   } else if (action === 'edit-tx') {
     const tx = state.transactions.find((t) => t.id === target.dataset.id);
-    if (tx) openTxSheet(appCtx, { tx });
+    if (tx) openTxDetailsSheet(appCtx, tx);
   } else if (action === 'toggle-bill') {
     const plan = ensureMonthPlan(state, currentMonthKey);
     const bill = plan.fixedBills.find((b) => b.id === target.dataset.id);

@@ -1,6 +1,6 @@
 {
-  "name": "FinFlow — Личные финансы",
-  "short_name": "FinFlow",
+  "name": "Onyx — Личные финансы",
+  "short_name": "Onyx",
   "description": "Минималистичный личный финансовый трекер и бюджет на месяц",
   "start_url": "./",
   "scope": "./",

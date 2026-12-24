@@ -1,10 +1,10 @@
-const CACHE_NAME = 'finflow-v12';
+const CACHE_NAME = 'onyx-v13';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=9',
-  './js/app.js?v=9',
+  './css/styles.css?v=13',
+  './js/app.js?v=13',
   './js/utils.js',
   './js/storage.js',
   './js/sync.js',

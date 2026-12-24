@@ -145,7 +145,7 @@ export function applyPendingSmsToState(state, pendingSms = []) {
     state.transactions.push({
       id: uid('tx'),
       smsId: sms.id,
-      source: 'belarusbank_sms',
+      source: sms.sender === 'ApplePay' ? 'apple_pay' : 'belarusbank_sms',
       type: txType,
       amount: amt,
       categoryId: catId,

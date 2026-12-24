@@ -9,11 +9,12 @@ import {
 import {
   computeMonthMetrics,
   formatMoney,
+  formatNumber,
   getCurrentPeriodKey,
   getPeriodBounds,
   normalizePayday
 } from '../finance.js';
-import { esc, parseAmountValue } from '../utils.js';
+import { esc, getCategoryById, parseAmountValue } from '../utils.js';
 import { renderAmountField } from '../ui/inputs.js';
 import { closeSheet, getSheetBody, openSheet, showToast, updateSheetContent } from '../ui/sheet.js';
 import { openPaydaySheet } from './plan-sheets.js';
@@ -163,7 +164,105 @@ export function openSyncBalanceSheet(ctx) {
   });
 }
 
-// 2. Add / Edit Transaction Sheet
+// 2. Read-only Minimalist Transaction Details Sheet ("Операция")
+const FULL_MONTHS_GEN = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
+];
+
+function formatFullDate(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '—';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return `${d} ${FULL_MONTHS_GEN[m - 1]} ${y}`;
+}
+
+function formatSourceLabel(tx) {
+  if (tx.source === 'apple_pay') return 'Apple Pay (авто)';
+  if (tx.source === 'belarusbank_sms') return 'Беларусбанк (авто)';
+  if (tx.isAdjustment) return 'Сверка баланса';
+  return 'Вручную';
+}
+
+export function openTxDetailsSheet(ctx, tx) {
+  const state = ctx.getState();
+  const cat = getCategoryById(state, tx.categoryId);
+  const goal = tx.goalId ? state.goals.find((g) => g.id === tx.goalId) : null;
+
+  const typeLabel = tx.type === 'income' ? 'Доход' : tx.type === 'saving' ? 'В копилку' : 'Расход';
+  const prefix = tx.type === 'income' ? '+' : tx.type === 'saving' ? '' : '−';
+  const noteText = tx.note?.trim() || '';
+  let armedDelete = false;
+
+  function buildHtml() {
+    return `
+      <div class="tx-detail-hero">
+        <span class="tx-detail-badge">${typeLabel}</span>
+        <div class="tx-detail-amount ${tx.type} num">
+          ${prefix}${formatNumber(tx.amount)}<span class="unit">${CURRENCY}</span>
+        </div>
+      </div>
+
+      <div class="tx-detail-list">
+        ${noteText ? `
+          <div class="tx-detail-row">
+            <span class="tx-detail-key">Описание</span>
+            <span class="tx-detail-val">${esc(noteText)}</span>
+          </div>
+        ` : ''}
+        <div class="tx-detail-row">
+          <span class="tx-detail-key">Категория</span>
+          <span class="tx-detail-val">
+            <span class="tx-detail-cat-bar" style="background:${esc(cat.color)}"></span>
+            ${esc(cat.name)}
+          </span>
+        </div>
+        ${goal ? `
+          <div class="tx-detail-row">
+            <span class="tx-detail-key">Цель</span>
+            <span class="tx-detail-val">${esc(goal.name)}</span>
+          </div>
+        ` : ''}
+        <div class="tx-detail-row">
+          <span class="tx-detail-key">Дата</span>
+          <span class="tx-detail-val num">${esc(formatFullDate(tx.date))}</span>
+        </div>
+        <div class="tx-detail-row">
+          <span class="tx-detail-key">Источник</span>
+          <span class="tx-detail-val">${esc(formatSourceLabel(tx))}</span>
+        </div>
+      </div>
+
+      <button class="btn btn-danger" type="button" id="btn-detail-delete" style="margin-top:4px;">
+        ${armedDelete ? 'Точно удалить операцию?' : 'Удалить операцию'}
+      </button>
+    `;
+  }
+
+  function bindEvents() {
+    const delBtn = document.getElementById('btn-detail-delete');
+    if (!delBtn) return;
+    delBtn.addEventListener('click', () => {
+      if (!armedDelete) {
+        armedDelete = true;
+        updateSheetContent('Операция', buildHtml());
+        bindEvents();
+        return;
+      }
+      if (tx.type === 'saving') {
+        adjustSavingTarget(state, tx.goalId, -Number(tx.amount));
+      }
+      state.transactions = state.transactions.filter((x) => x.id !== tx.id);
+      closeSheet();
+      showToast('Операция удалена');
+      ctx.persistAndRender();
+    });
+  }
+
+  openSheet('Операция', buildHtml());
+  bindEvents();
+}
+
+// 3. Add Transaction Sheet
 export function openTxSheet(ctx, { type = 'expense', tx = null } = {}) {
   const state = ctx.getState();
   const sheetBody = getSheetBody();

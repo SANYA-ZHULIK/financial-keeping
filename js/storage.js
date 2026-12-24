@@ -320,7 +320,7 @@ export function exportStateJSON(state) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `finflow-backup-${formatDateISO()}.json`;
+  a.download = `onyx-backup-${formatDateISO()}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();

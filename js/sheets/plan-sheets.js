@@ -90,8 +90,13 @@ export function openSavingsPlanSheet(ctx) {
     const pct = inc > 0 ? Math.round((save / inc) * 100) : 0;
     pctLabel.textContent = inc > 0 ? `${pct}% от дохода` : '';
     yearlyEl.textContent = formatMoney(save * 12);
-    const flex = Math.max(0, inc - save - metrics.totalFixedBills);
-    dailyEl.textContent = `${formatMoney(flex / metrics.totalDays)}/день`;
+
+    // Exact live daily allowance preview from currentBalance (or planned income if balance is 0)
+    const remSave = Math.max(0, save - metrics.actualSaved);
+    const baseBal = metrics.currentBalance > 0 ? metrics.currentBalance : inc;
+    const freeNow = Math.max(0, baseBal - remSave - metrics.unpaidFixedBills);
+    const denom = metrics.mode === 'current' ? Math.max(1, metrics.daysRemaining) : metrics.totalDays;
+    dailyEl.textContent = `${formatMoney(freeNow / denom)}/день`;
 
     sheetBody.querySelectorAll('[data-sp-pct]').forEach((chip) => {
       chip.classList.toggle('active', inc > 0 && Math.abs(pct - Number(chip.dataset.spPct)) <= 1);
@@ -452,6 +457,7 @@ export function openPaydaySheet(ctx) {
       <div class="field">
         <label class="field-label">Или укажите любое число месяца (1–31)</label>
         <input class="input num" id="payday-input" type="text" inputmode="numeric" value="${currentPd}" required />
+        <span style="font-size:12px; color:var(--text-muted); line-height:1.4;">Если ЗП выпадает на субботу или воскресенье, дата автоматически переносится на пятницу.</span>
       </div>
 
       <div class="balance-diff-box" id="payday-preview">
@@ -470,7 +476,8 @@ export function openPaydaySheet(ctx) {
     const pd = normalizePayday(pdInput.value);
     const pk = getCurrentPeriodKey(new Date(), pd);
     const b = getPeriodBounds(pk, pd);
-    preview.innerHTML = `<span>Текущий период</span><strong class="num">${esc(b.label)} (${b.totalDays} дн.)</strong>`;
+    const shiftNote = b.nextShiftedFromWeekend ? ' · след. ЗП в пт' : '';
+    preview.innerHTML = `<span>Период (${b.totalDays} дн.)</span><strong class="num">${esc(b.label)}${shiftNote}</strong>`;
     sheetBody.querySelectorAll('[data-pick-payday]').forEach((btn) => {
       btn.classList.toggle('active', Number(btn.dataset.pickPayday) === pd);
     });
@@ -503,6 +510,78 @@ export function openPaydaySheet(ctx) {
     ctx.setCurrentMonthKey(getCurrentPeriodKey(new Date(), pd));
     closeSheet();
     showToast(pd === 1 ? 'Расчёт по календарному месяцу' : `Цикл от ЗП: с ${pd}-го числа`);
+    ctx.persistAndRender();
+  });
+}
+
+// 8. Quick 15-Second Setup Sheet (when starting from scratch)
+export function openQuickSetupSheet(ctx) {
+  const state = ctx.getState();
+  const sheetBody = getSheetBody();
+  const pdCurrent = normalizePayday(state.settings.payday);
+
+  openSheet('Быстрая настройка', `
+    <form id="quick-setup-form" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="field">
+        <label class="field-label">1. Сколько денег сейчас на карте / на руках</label>
+        ${renderAmountField({ id: 'qs-balance', value: '', placeholder: '0', required: true })}
+      </div>
+
+      <div class="field">
+        <label class="field-label">2. Какого числа приходит зарплата</label>
+        <div class="chip-row" style="flex-wrap:wrap; margin-bottom:6px;">
+          <button type="button" class="chip ${pdCurrent === 1 ? 'active' : ''}" data-qs-pd="1">1-е</button>
+          <button type="button" class="chip ${pdCurrent === 5 ? 'active' : ''}" data-qs-pd="5">5-е</button>
+          <button type="button" class="chip ${pdCurrent === 10 ? 'active' : ''}" data-qs-pd="10">10-е</button>
+          <button type="button" class="chip ${pdCurrent === 15 ? 'active' : ''}" data-qs-pd="15">15-е</button>
+          <button type="button" class="chip ${pdCurrent === 20 ? 'active' : ''}" data-qs-pd="20">20-е</button>
+          <button type="button" class="chip ${pdCurrent === 25 ? 'active' : ''}" data-qs-pd="25">25-е</button>
+        </div>
+        <input class="input num" id="qs-payday" type="text" inputmode="numeric" value="${pdCurrent}" required />
+        <span style="font-size:12px; color:var(--text-muted);">Если выпадает на выходной, автоматически переносится на пятницу.</span>
+      </div>
+
+      <div class="field">
+        <label class="field-label">3. Сколько хотите отложить до следующей ЗП</label>
+        ${renderAmountField({ id: 'qs-save', value: '', placeholder: '0', compact: true })}
+      </div>
+
+      <button class="btn btn-primary" type="submit">Готово</button>
+    </form>
+  `);
+
+  const pdInput = document.getElementById('qs-payday');
+
+  sheetBody.querySelectorAll('[data-qs-pd]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      pdInput.value = btn.dataset.qsPd;
+      sheetBody.querySelectorAll('[data-qs-pd]').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  pdInput.addEventListener('input', () => {
+    pdInput.value = pdInput.value.replace(/[^0-9]/g, '').slice(0, 2);
+    const val = normalizePayday(pdInput.value);
+    sheetBody.querySelectorAll('[data-qs-pd]').forEach((b) => b.classList.toggle('active', Number(b.dataset.qsPd) === val));
+  });
+
+  document.getElementById('quick-setup-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const bal = parseAmountValue(document.getElementById('qs-balance').value);
+    const pd = normalizePayday(pdInput.value);
+    const save = Math.max(0, parseAmountValue(document.getElementById('qs-save').value) || 0);
+    if (Number.isNaN(bal) || bal < 0) return;
+
+    state.settings.payday = pd;
+    const newPeriodKey = getCurrentPeriodKey(new Date(), pd);
+    ctx.setCurrentMonthKey(newPeriodKey);
+    const plan = ensureMonthPlan(state, newPeriodKey);
+    plan.plannedIncome = bal;
+    plan.savingsTarget = save;
+    state.isDemo = false;
+
+    closeSheet();
+    showToast('Готово! Дневной лимит рассчитан');
     ctx.persistAndRender();
   });
 }

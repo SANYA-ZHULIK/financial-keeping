@@ -6,9 +6,10 @@ import {
   build503020Limits,
   computeMonthMetrics,
   getCurrentPeriodKey,
-  getPeriodBounds
+  getPeriodBounds,
+  resolvePaydayDate
 } from '../js/finance.js';
-import { createDemoState, createEmptyState } from '../js/storage.js';
+import { createDemoState, createEmptyState, formatDateISO } from '../js/storage.js';
 
 describe('Payday period calculations', () => {
   it('handles calendar month when payday is 1', () => {
@@ -25,27 +26,54 @@ describe('Payday period calculations', () => {
     assert.equal(b.totalDays, 31);
   });
 
-  it('clamps payday=31 cleanly across Jan, Feb (non-leap & leap), and Mar', () => {
+  it('shifts Saturday and Sunday paydays back to Friday with zero gaps/overlaps', () => {
+    // Dec 20, 2026 is Sunday -> Friday Dec 18, 2026
+    const sun = resolvePaydayDate(2026, 12, 20);
+    assert.equal(formatDateISO(sun.date), '2026-12-18');
+    assert.equal(sun.shiftedFromWeekend, true);
+
+    // Jan 9, 2027 is Saturday -> Friday Jan 8, 2027
+    const sat = resolvePaydayDate(2027, 1, 9);
+    assert.equal(formatDateISO(sat.date), '2027-01-08');
+    assert.equal(sat.shiftedFromWeekend, true);
+
+    // Jan 10, 2027 is Sunday -> Friday Jan 8, 2027; Dec 2026 ends Jan 7, Jan 2027 starts Jan 8
+    const dec10 = getPeriodBounds('2026-12', 10);
+    const jan10 = getPeriodBounds('2027-01', 10);
+    assert.equal(dec10.startISO, '2026-12-10');
+    assert.equal(dec10.endISO, '2027-01-07');
+    assert.equal(dec10.nextShiftedFromWeekend, true);
+    assert.equal(jan10.startISO, '2027-01-08');
+    assert.equal(jan10.startShiftedFromWeekend, true);
+  });
+
+  it('clamps payday=31 cleanly across Jan, Feb (non-leap & leap), and Mar with Friday weekend shifts', () => {
+    // 2026-01-31 is Saturday -> Fri 2026-01-30; 2026-02-28 is Saturday -> Fri 2026-02-27
     const jan = getPeriodBounds('2026-01', 31);
-    assert.equal(jan.startISO, '2026-01-31');
-    assert.equal(jan.endISO, '2026-02-27');
+    assert.equal(jan.startISO, '2026-01-30');
+    assert.equal(jan.endISO, '2026-02-26');
     assert.equal(jan.totalDays, 28);
 
+    // 2026-03-31 is Tuesday -> stays 2026-03-31
     const feb = getPeriodBounds('2026-02', 31);
-    assert.equal(feb.startISO, '2026-02-28');
+    assert.equal(feb.startISO, '2026-02-27');
     assert.equal(feb.endISO, '2026-03-30');
-    assert.equal(feb.totalDays, 31);
+    assert.equal(feb.totalDays, 32);
 
+    // 2028-02-29 is Tuesday -> stays 2028-02-29; 2028-03-31 is Friday -> stays 2028-03-31
     const leapFeb = getPeriodBounds('2028-02', 31);
     assert.equal(leapFeb.startISO, '2028-02-29');
     assert.equal(leapFeb.endISO, '2028-03-30');
     assert.equal(leapFeb.totalDays, 31);
   });
 
-  it('resolves current period key before and on payday', () => {
+  it('resolves current period key before and on payday (including Friday-shifted paydays)', () => {
     assert.equal(getCurrentPeriodKey(new Date(2026, 11, 14), 15), '2026-11');
     assert.equal(getCurrentPeriodKey(new Date(2026, 11, 15), 15), '2026-12');
-    assert.equal(getCurrentPeriodKey(new Date(2026, 1, 28), 31), '2026-02');
+    // Dec 20, 2026 is Sunday -> shifts to Fri Dec 18, 2026
+    assert.equal(getCurrentPeriodKey(new Date(2026, 11, 17), 20), '2026-11');
+    assert.equal(getCurrentPeriodKey(new Date(2026, 11, 18), 20), '2026-12');
+    assert.equal(getCurrentPeriodKey(new Date(2026, 1, 27), 31), '2026-02');
   });
 });
 
@@ -120,6 +148,33 @@ describe('computeMonthMetrics financial logic', () => {
     assert.equal(m.goalsSavedTotal, 3650);
     assert.equal(m.unallocatedStash, 350);
     assert.equal(m.totalSavingsStash, 4000);
+  });
+
+  it('guarantees freeToSpendNow === currentBalance - remainingToSave - unpaidFixedBills in all cases', () => {
+    const state = createEmptyState();
+    state.settings.payday = 20;
+    const now = new Date(2026, 11, 24);
+    const pk = getCurrentPeriodKey(now, 20);
+    state.months[pk] = {
+      plannedIncome: 1009.14,
+      savingsTarget: 500,
+      fixedBills: [],
+      categoryLimits: {}
+    };
+
+    const m1 = computeMonthMetrics(state, pk, now);
+    assert.equal(m1.currentBalance, 1009.14);
+    assert.equal(m1.remainingToSave, 500);
+    assert.equal(m1.freeToSpendNow, 509.14);
+    assert.equal(m1.daysRemaining, 27);
+    assert.equal(Math.round(m1.dailyAllowance * 100) / 100, 18.86);
+
+    // After actually moving 500 to savings, balance drops to 509.14, remainingToSave drops to 0, freeToSpendNow stays 509.14!
+    state.transactions.push({ id: 'tx_s1', type: 'saving', amount: 500, categoryId: 'saving', date: '2026-12-24', note: 'Отложил' });
+    const m2 = computeMonthMetrics(state, pk, now);
+    assert.equal(m2.currentBalance, 509.14);
+    assert.equal(m2.remainingToSave, 0);
+    assert.equal(m2.freeToSpendNow, 509.14);
   });
 
   it('builds 50/30/20 limits rounded to 10 BYN', () => {

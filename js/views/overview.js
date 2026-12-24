@@ -15,13 +15,34 @@ export function renderOverviewTab(state, m) {
   const daysText = m.payday > 1 ? `до ЗП ${m.daysRemaining} дн.` : `осталось ${m.daysRemaining} дн.`;
   const heroSub = m.mode === 'current'
     ? `Норма ${formatMoney(Math.max(0, m.dailyAllowance))}/день · ${daysText}`
-    : `Свободный бюджет: ${formatMoney(m.flexibleBudget)}`;
+    : `Свободно на жизнь: ${formatMoney(m.freeToSpendNow)}`;
+
+  // Transparent 1-line breakdown so the user always sees how daily limit is derived
+  const reserveParts = [];
+  if (m.remainingToSave > 0) reserveParts.push(`в копилку ${formatMoney(m.remainingToSave)}`);
+  if (m.unpaidFixedBills > 0) reserveParts.push(`платежи ${formatMoney(m.unpaidFixedBills)}`);
+  const formulaHint = reserveParts.length > 0 && m.mode === 'current'
+    ? `<div class="hero-formula-hint">Свободно до ЗП: <span class="num">${formatMoney(m.freeToSpendNow)}</span> (резерв: ${reserveParts.join(', ')})</div>`
+    : '';
 
   const demoBar = state.isDemo ? `
     <div class="demo-bar">
       <span>Демо-данные в ${CURRENCY}</span>
       <button class="btn btn-primary btn-inline" data-action="start-clean">Начать с нуля</button>
     </div>
+  ` : '';
+
+  const needsOnboarding = !state.isDemo && m.currentBalance === 0 && m.monthTxs.length === 0 && m.plannedIncome === 0;
+  const onboardingCard = needsOnboarding ? `
+    <section class="surface surface-tight">
+      <div class="section-header" style="margin-bottom:6px;">
+        <h2 class="section-title">Быстрый старт</h2>
+      </div>
+      <div style="font-size:13px; color:var(--text-secondary); margin-bottom:14px; line-height:1.45;">
+        Укажите текущий баланс, день зарплаты и сколько хотите отложить — приложение само посчитает дневной лимит.
+      </div>
+      <button class="btn btn-primary" data-action="open-quick-setup">Настроить за 15 секунд</button>
+    </section>
   ` : '';
 
   const billsBlock = m.upcomingBills.length > 0 ? `
@@ -55,6 +76,7 @@ export function renderOverviewTab(state, m) {
 
   return `
     ${demoBar}
+    ${onboardingCard}
 
     <section class="surface">
       <div class="hero-top">
@@ -65,6 +87,7 @@ export function renderOverviewTab(state, m) {
         ${formatNumber(heroVal)}<span class="unit">${CURRENCY}</span>
       </div>
       <div class="hero-sub">${heroSub}</div>
+      ${formulaHint}
 
       <div class="hero-stats">
         <button class="stat-cell-btn" data-action="sync-balance" title="Сверить реальный баланс">

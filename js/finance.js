@@ -53,27 +53,52 @@ export function billCycleOrder(day, payday = 1) {
 }
 
 /**
+ * Resolves the actual payday date for a given (year, month1to12).
+ * If payday > 1 and falls on Saturday (6) or Sunday (0), shifts back to Friday.
+ */
+export function resolvePaydayDate(year, month1to12, payday = 1) {
+  const pd = normalizePayday(payday);
+  const clampedDay = Math.min(pd, daysInYearMonth(year, month1to12));
+  const date = makeLocalDate(year, month1to12, clampedDay);
+  let shiftedFromWeekend = false;
+
+  if (pd > 1) {
+    const dow = date.getDay();
+    if (dow === 6) {
+      date.setDate(date.getDate() - 1); // Saturday -> Friday
+      shiftedFromWeekend = true;
+    } else if (dow === 0) {
+      date.setDate(date.getDate() - 2); // Sunday -> Friday
+      shiftedFromWeekend = true;
+    }
+  }
+
+  return { date, shiftedFromWeekend };
+}
+
+/**
  * Returns the period start/end dates & labels for a given periodKey ('YYYY-MM') and payday (1..31).
  * When payday === 1, period is the calendar month.
- * When payday > 1 (e.g. 10), period '2026-12' runs from Dec 10, 2026 to Jan 9, 2027.
+ * When payday > 1, weekend paydays (Sat/Sun) automatically shift back to Friday with zero gaps/overlaps.
  */
 export function getPeriodBounds(periodKey, payday = 1) {
   const pd = normalizePayday(payday);
   const [y, m] = periodKey.split('-').map(Number);
 
-  const startDay = Math.min(pd, daysInYearMonth(y, m));
-  const startDate = makeLocalDate(y, m, startDay);
+  const startInfo = resolvePaydayDate(y, m, pd);
+  const startDate = startInfo.date;
 
   const nextMonthDate = new Date(y, m, 1); // m is 1-based, so (y, m, 1) is 1st of next month
   const nextY = nextMonthDate.getFullYear();
   const nextM = nextMonthDate.getMonth() + 1;
-  const nextStartDay = Math.min(pd, daysInYearMonth(nextY, nextM));
-  const nextStartDate = makeLocalDate(nextY, nextM, nextStartDay);
+  const nextInfo = resolvePaydayDate(nextY, nextM, pd);
+  const nextStartDate = nextInfo.date;
 
   const endDate = new Date(nextStartDate.getFullYear(), nextStartDate.getMonth(), nextStartDate.getDate() - 1);
 
   const startISO = formatDateISO(startDate);
   const endISO = formatDateISO(endDate);
+  const nextPaydayISO = formatDateISO(nextStartDate);
   const totalDays = diffDaysInclusive(startDate, endDate);
 
   const label = pd === 1
@@ -84,6 +109,8 @@ export function getPeriodBounds(periodKey, payday = 1) {
     ? MONTH_NAMES[m - 1]
     : `${startDate.getDate()} ${MONTH_GEN_SHORT[startDate.getMonth()]} — ${endDate.getDate()} ${MONTH_GEN_SHORT[endDate.getMonth()]}`;
 
+  const nextPaydayLabel = `${nextStartDate.getDate()} ${MONTH_GEN_SHORT[nextStartDate.getMonth()]}`;
+
   return {
     periodKey,
     payday: pd,
@@ -92,6 +119,10 @@ export function getPeriodBounds(periodKey, payday = 1) {
     nextStartDate,
     startISO,
     endISO,
+    nextPaydayISO,
+    nextPaydayLabel,
+    startShiftedFromWeekend: startInfo.shiftedFromWeekend,
+    nextShiftedFromWeekend: nextInfo.shiftedFromWeekend,
     totalDays,
     label,
     shortLabel
@@ -99,20 +130,27 @@ export function getPeriodBounds(periodKey, payday = 1) {
 }
 
 /**
- * Finds the active periodKey containing `date` given `payday`.
+ * Finds the active periodKey containing `date` given `payday` (accounting for Friday weekend shifts).
  */
 export function getCurrentPeriodKey(date = new Date(), payday = 1) {
   const pd = normalizePayday(payday);
-  const y = date.getFullYear();
-  const m = date.getMonth() + 1;
   if (pd === 1) return getMonthKey(date);
 
-  const startDayThisMonth = Math.min(pd, daysInYearMonth(y, m));
-  if (date.getDate() >= startDayThisMonth) {
-    return `${y}-${String(m).padStart(2, '0')}`;
+  const targetISO = formatDateISO(date);
+  const baseKey = getMonthKey(date);
+  const candidates = [
+    shiftMonthKey(baseKey, 1),
+    baseKey,
+    shiftMonthKey(baseKey, -1)
+  ];
+
+  for (const key of candidates) {
+    const b = getPeriodBounds(key, pd);
+    if (targetISO >= b.startISO && targetISO <= b.endISO) {
+      return key;
+    }
   }
-  const prev = new Date(y, m - 2, 1);
-  return getMonthKey(prev);
+  return baseKey;
 }
 
 export function formatMonthTitle(periodKey, payday = 1) {
@@ -253,26 +291,29 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
   const plannedIncome = Number(plan.plannedIncome) || 0;
   const savingsTarget = Number(plan.savingsTarget) || 0;
 
-  const incomeBase = Math.max(plannedIncome, regularIncome) + adjustmentIncome;
+  const incomeBase = Math.round((Math.max(plannedIncome, regularIncome) + adjustmentIncome) * 100) / 100;
   const reservedSavings = Math.max(savingsTarget, actualSaved);
+  const remainingToSave = Math.round(Math.max(0, savingsTarget - actualSaved) * 100) / 100;
 
   const currentBalance = Math.round((incomeBase - paidFixedBills - actualSaved - actualExpense) * 100) / 100;
-  const flexibleBudget = Math.max(0, incomeBase - reservedSavings - totalFixedBills);
-  const flexibleRemaining = Math.round((flexibleBudget - actualExpense) * 100) / 100;
+  const flexibleBudget = Math.round(Math.max(0, incomeBase - reservedSavings - totalFixedBills) * 100) / 100;
+  // Exact live money free to spend until payday: currentBalance - remainingToSave - unpaidFixedBills
+  const freeToSpendNow = Math.round((currentBalance - remainingToSave - unpaidFixedBills) * 100) / 100;
+  const flexibleRemaining = freeToSpendNow;
 
   let dailyAllowance = 0;
   let safeTodayLeft = 0;
 
   if (mode === 'current') {
-    const enteringToday = flexibleBudget - spentBeforeToday;
+    const enteringToday = freeToSpendNow + spentToday;
     dailyAllowance = enteringToday / Math.max(1, daysRemaining);
     safeTodayLeft = dailyAllowance - spentToday;
   } else if (mode === 'future') {
-    dailyAllowance = flexibleBudget / totalDays;
+    dailyAllowance = freeToSpendNow / totalDays;
     safeTodayLeft = dailyAllowance;
   } else {
     dailyAllowance = flexibleBudget / totalDays;
-    safeTodayLeft = flexibleRemaining;
+    safeTodayLeft = freeToSpendNow;
   }
 
   const avgDailySpend = daysElapsed > 0 ? actualExpense / daysElapsed : 0;
@@ -370,6 +411,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     currentBalance,
     savingsTarget,
     actualSaved,
+    remainingToSave,
     goalsSavedTotal,
     unallocatedStash,
     totalSavingsStash,
@@ -382,6 +424,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     unpaidFixedBills,
     upcomingBills,
     flexibleBudget,
+    freeToSpendNow,
     actualExpense,
     flexibleRemaining,
     spentToday,

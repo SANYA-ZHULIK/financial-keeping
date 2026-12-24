@@ -1,59 +1,62 @@
 import { CURRENCY } from '../storage.js';
-import { formatMoney, formatNumber } from '../finance.js';
+import { formatMoney } from '../finance.js';
 import { esc, SVG_CHECK } from '../utils.js';
 import { renderCategoryLimitRow } from './shared.js';
 
 export function renderPlanTab(state, m) {
-  const unallocated = m.flexibleBudget - m.totalCategoryLimits;
   const paydaySub = m.payday > 1
-    ? `Цикл с ${m.payday}-го числа (${m.bounds.shortLabel}, ${m.totalDays} дн.)`
+    ? `Следующая ЗП ${m.bounds.nextPaydayLabel}${m.bounds.nextShiftedFromWeekend ? ' (перенос с выходного на пт)' : ''}`
     : 'Календарный месяц (с 1-го числа)';
 
+  const perDayText = m.mode === 'current'
+    ? `${formatMoney(Math.max(0, m.freeToSpendNow / Math.max(1, m.daysRemaining)))} / день на ${m.daysRemaining} дн.`
+    : `${formatMoney(Math.max(0, m.freeToSpendNow / m.totalDays))} / день на ${m.totalDays} дн.`;
+
   return `
-    <section class="surface surface-tight clickable" role="button" tabindex="0" data-action="edit-payday" style="cursor:pointer;">
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
-        <div>
-          <div class="section-title" style="margin-bottom:2px;">День зарплаты</div>
-          <div style="font-size:12.5px; color:var(--text-secondary);">${esc(paydaySub)}</div>
-        </div>
-        <span class="sync-link">${m.payday}-е число</span>
-      </div>
-    </section>
-
-    <div class="metric-grid-2">
-      <div class="metric-card" role="button" tabindex="0" data-action="edit-month-core">
-        <div class="metric-label">Доход (план)</div>
-        <div class="metric-value num">${formatNumber(m.plannedIncome)}<span class="unit">${CURRENCY}</span></div>
-        <div class="metric-sub">Факт: ${formatMoney(m.actualIncome)}</div>
-      </div>
-      <div class="metric-card" role="button" tabindex="0" data-action="open-savings-plan">
-        <div class="metric-label">Отложить (${m.plannedSavingsRate}%)</div>
-        <div class="metric-value num">${formatNumber(m.savingsTarget)}<span class="unit">${CURRENCY}</span></div>
-        <div class="metric-sub">План с зарплаты</div>
-      </div>
-    </div>
-
+    <!-- Transparent Budget Equation Card (Exact to the kopeck) -->
     <section class="surface surface-tight">
-      <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px;">
-        <div>
-          <div class="section-title" style="margin-bottom:3px;">Свободно на жизнь</div>
-          <div style="font-size:12.5px; color:var(--text-secondary);">≈ ${formatMoney(m.flexibleBudget / m.totalDays)} в день</div>
-        </div>
-        <div class="num" style="font-size:20px; font-weight:700;">${formatMoney(m.flexibleBudget)}</div>
+      <div class="section-header" style="margin-bottom:14px;">
+        <h2 class="section-title">Расчёт до зарплаты</h2>
+        <button class="sync-link" data-action="edit-payday">ЗП: ${m.payday}-е</button>
       </div>
-      <div class="action-pair">
-        <button class="pill-btn" style="height:38px; font-size:12.5px;" data-action="apply-preset" data-mode="503020">План 50/30/20</button>
-        <button class="pill-btn" style="height:38px; font-size:12.5px;" data-action="apply-preset" data-mode="saver">Экономия 30%</button>
+
+      <div class="formula-list">
+        <div class="formula-row clickable" role="button" tabindex="0" data-action="sync-balance">
+          <span>Текущий баланс</span>
+          <strong class="num">${formatMoney(m.currentBalance)}</strong>
+        </div>
+        <div class="formula-row clickable" role="button" tabindex="0" data-action="open-savings-plan">
+          <span>− Осталось отложить (план ${formatMoney(m.savingsTarget)})</span>
+          <strong class="num" style="color:var(--amber);">${m.remainingToSave > 0 ? `−${formatMoney(m.remainingToSave)}` : `0 ${CURRENCY}`}</strong>
+        </div>
+        <div class="formula-row">
+          <span>− Неоплаченные платежи</span>
+          <strong class="num">${m.unpaidFixedBills > 0 ? `−${formatMoney(m.unpaidFixedBills)}` : `0 ${CURRENCY}`}</strong>
+        </div>
+        <div class="formula-row is-total">
+          <div>
+            <div>Свободно на жизнь</div>
+            <div style="font-size:12px; font-weight:400; color:var(--text-secondary); margin-top:2px;">${perDayText}</div>
+          </div>
+          <span class="num" style="font-size:18px; color:${m.freeToSpendNow < 0 ? 'var(--coral)' : 'var(--text-primary)'};">
+            ${formatMoney(m.freeToSpendNow)}
+          </span>
+        </div>
+      </div>
+
+      <div style="font-size:12px; color:var(--text-muted); margin-top:12px; padding-top:10px; border-top:1px solid var(--divider);">
+        ${esc(paydaySub)}
       </div>
     </section>
 
+    <!-- Fixed Bills -->
     <section class="surface surface-tight">
       <div class="section-header">
         <h2 class="section-title">Обязательные платежи (${formatMoney(m.totalFixedBills)})</h2>
         <button class="text-action" data-action="add-bill">+ Добавить</button>
       </div>
       ${m.fixedBills.length === 0 ? `
-        <div class="empty-state">Аренда, коммуналка, подписки — вычитаются из бюджета заранее.</div>
+        <div class="empty-state">Аренда, коммуналка, подписки — вычитаются из свободных денег автоматически.</div>
       ` : `
         <div class="clean-list">
           ${m.fixedBills.map((b) => `
@@ -74,25 +77,25 @@ export function renderPlanTab(state, m) {
       `}
     </section>
 
+    <!-- Optional Category Limits -->
     <section class="surface surface-tight">
       <div class="section-header">
         <h2 class="section-title">Лимиты по категориям</h2>
-        <span class="num" style="font-size:12px; color:${unallocated < 0 ? 'var(--coral)' : 'var(--text-secondary)'}">
-          ${unallocated >= 0 ? `Запас ${formatMoney(unallocated)}` : `Перебор ${formatMoney(Math.abs(unallocated))}`}
-        </span>
+        <button class="text-action" data-action="apply-preset" data-mode="503020">Авто 50/30/20</button>
       </div>
       <div class="clean-list">
         ${m.categoryStats.map((c) => renderCategoryLimitRow(c)).join('')}
       </div>
     </section>
 
+    <!-- Savings Goals -->
     <section class="surface surface-tight">
       <div class="section-header">
         <h2 class="section-title">Цели накоплений (${formatMoney(m.totalSavingsStash)})</h2>
         <button class="text-action" data-action="add-goal">+ Цель</button>
       </div>
       ${state.goals.length === 0 ? `
-        <div class="empty-state">Создайте цель, чтобы видеть прогресс накоплений.</div>
+        <div class="empty-state">Необязательно: можно копить в общую копилку или создать цель.</div>
       ` : `
         <div class="clean-list">
           ${state.goals.map((g) => {

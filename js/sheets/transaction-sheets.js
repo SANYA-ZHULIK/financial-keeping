@@ -223,15 +223,14 @@ export function openTxSheet(ctx, { type = 'expense', tx = null } = {}) {
 
         ${catOrGoalBlock}
 
-        <div class="btn-row">
-          <div class="field">
-            <label class="field-label">Дата</label>
-            <input class="input" id="tx-date" type="date" value="${esc(draftDate)}" required />
-          </div>
-          <div class="field">
-            <label class="field-label">Заметка</label>
-            <input class="input" id="tx-note" type="text" placeholder="Комментарий" value="${esc(draftNote)}" />
-          </div>
+        <div class="field">
+          <label class="field-label">Заметка</label>
+          <input class="input" id="tx-note" type="text" placeholder="Комментарий (необязательно)" value="${esc(draftNote)}" />
+        </div>
+
+        <div class="field">
+          <label class="field-label">Дата</label>
+          <input class="input" id="tx-date" type="date" value="${esc(draftDate)}" required />
         </div>
 
         <button class="btn btn-primary" type="submit">${isEdit ? 'Сохранить' : 'Добавить'}</button>

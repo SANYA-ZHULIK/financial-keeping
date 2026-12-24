@@ -23,6 +23,7 @@ import {
   openGoalSheet,
   openMonthCoreSheet,
   openPaydaySheet,
+  openQuickSetupSheet,
   openSavingsPlanSheet,
   openStashSheet
 } from './sheets/plan-sheets.js';
@@ -135,6 +136,8 @@ function handleAction(target) {
 
   if (action === 'sync-balance') {
     openSyncBalanceSheet(appCtx);
+  } else if (action === 'open-quick-setup') {
+    openQuickSetupSheet(appCtx);
   } else if (action === 'edit-payday') {
     openPaydaySheet(appCtx);
   } else if (action === 'open-savings-plan') {
@@ -152,7 +155,7 @@ function handleAction(target) {
     currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
     activeTab = 'overview';
     persistAndRender();
-    openSavingsPlanSheet(appCtx);
+    openQuickSetupSheet(appCtx);
   } else if (action === 'edit-tx') {
     const tx = state.transactions.find((t) => t.id === target.dataset.id);
     if (tx) openTxSheet(appCtx, { tx });
@@ -227,7 +230,6 @@ document.getElementById('btn-month-label').addEventListener('click', () => {
 });
 
 document.getElementById('btn-open-settings').addEventListener('click', () => openSettingsSheet(appCtx));
-document.getElementById('btn-quick-add').addEventListener('click', () => openTxSheet(appCtx, { type: 'expense' }));
 
 document.querySelectorAll('.dock-item').forEach((btn) => {
   btn.addEventListener('click', () => {

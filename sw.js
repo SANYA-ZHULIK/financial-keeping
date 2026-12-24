@@ -1,10 +1,10 @@
-const CACHE_NAME = 'finflow-v7';
+const CACHE_NAME = 'finflow-v8';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=7',
-  './js/app.js?v=7',
+  './css/styles.css?v=8',
+  './js/app.js?v=8',
   './js/utils.js',
   './js/storage.js',
   './js/finance.js',

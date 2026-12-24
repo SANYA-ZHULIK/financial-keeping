@@ -1,7 +1,7 @@
 {
   "name": "Onyx — Личные финансы",
   "short_name": "Onyx",
-  "description": "Минималистичный личный финансовый трекер и бюджет на месяц",
+  "description": "Минималистичный личный финансовый трекер и бюджет до зарплаты",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -21,11 +21,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "./assets/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
     }
   ]
 }

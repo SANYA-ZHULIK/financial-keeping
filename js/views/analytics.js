@@ -1,6 +1,6 @@
 import { CURRENCY } from '../storage.js';
 import { formatMoney, formatMonthNameOnly, formatNumber } from '../finance.js';
-import { renderSegmentedRing, renderSplineWave } from '../charts.js';
+import { renderSegmentedRing, renderSpendingBars, renderSplineWave } from '../charts.js';
 import { esc } from '../utils.js';
 
 export function renderAnalyticsTab(m, analyticsMode) {
@@ -12,16 +12,28 @@ export function renderAnalyticsTab(m, analyticsMode) {
     ? (m.projectedMonthExpense + m.totalFixedBills)
     : (m.actualExpense + m.totalFixedBills);
   const savedVal = isForecast ? Math.max(0, m.projectedTotalSavings) : m.actualSaved;
-  const ratioTotal = Math.max(1, m.incomeBase + totalOut + savedVal);
-  const incShare = Math.round((m.incomeBase / ratioTotal) * 100);
-  const expShare = Math.round((totalOut / ratioTotal) * 100);
-  const savShare = Math.max(0, 100 - incShare - expShare);
+  const ratioTotal = m.incomeBase + totalOut + savedVal;
+  const incShare = ratioTotal > 0 ? Math.round((m.incomeBase / ratioTotal) * 100) : 0;
+  const expShare = ratioTotal > 0 ? Math.round((totalOut / ratioTotal) * 100) : 0;
+  const savShare = ratioTotal > 0 ? Math.max(0, 100 - incShare - expShare) : 0;
 
-  const splineStroke = isForecast ? '#8ED1FC' : '#D4FF52';
-  const splineValues = isForecast ? m.projectedSavingsBuckets : m.splineBuckets;
-  const splineBadgeVal = isForecast ? formatMoney(Math.max(0, m.projectedTotalSavings)) : formatMoney(m.actualExpense);
+  const segmentsHtml = [
+    incShare > 0 ? `<div class="stacked-seg" style="width:${incShare}%; background:var(--chart-income);"></div>` : '',
+    expShare > 0 ? `<div class="stacked-seg" style="width:${expShare}%; background:var(--chart-expense);"></div>` : '',
+    savShare > 0 ? `<div class="stacked-seg" style="width:${savShare}%; background:var(--chart-saving);"></div>` : ''
+  ].join('');
+
   const periodShort = formatMonthNameOnly(m.monthKey, m.payday);
-  const splineTitle = isForecast ? 'Прогноз накоплений' : `Траты (${periodShort.toLowerCase()})`;
+  const trendTitle = isForecast ? 'Прогноз накоплений' : `Траты (${periodShort.toLowerCase()})`;
+  const trendBadgeVal = isForecast ? formatMoney(Math.max(0, m.projectedTotalSavings)) : formatMoney(m.actualExpense);
+  const trendChartHtml = isForecast
+    ? renderSplineWave(
+        m.projectedSavingsBuckets,
+        m.projectedSavingsLabels || m.splineLabels,
+        'var(--chart-forecast)',
+        { prefixLabel: 'К' }
+      )
+    : renderSpendingBars(m.splineBuckets, m.splineLabels, 'var(--chart-spend)');
 
   const topLeaks = m.categoryStats
     .filter((c) => c.spent > 0)
@@ -46,21 +58,19 @@ export function renderAnalyticsTab(m, analyticsMode) {
         ${formatNumber(mainVal)}<span class="unit">${CURRENCY}</span>
       </div>
       <div class="stacked-bar">
-        <div class="stacked-seg" style="width:${incShare}%; background:var(--lime);"></div>
-        <div class="stacked-seg" style="width:${expShare}%; background:var(--coral);"></div>
-        <div class="stacked-seg" style="width:${savShare}%; background:var(--amber);"></div>
+        ${segmentsHtml || '<div class="stacked-seg-empty"></div>'}
       </div>
       <div class="ratio-stats">
         <div>
-          <div class="stat-label">Доходы</div>
+          <div class="stat-label stat-label-key"><span class="stat-key-pill" style="background:var(--chart-income);"></span>Доходы</div>
           <div class="stat-val num" style="font-size:14.5px;">${formatMoney(m.incomeBase)}</div>
         </div>
         <div>
-          <div class="stat-label">${isForecast ? 'Прогноз трат' : 'Все расходы'}</div>
+          <div class="stat-label stat-label-key"><span class="stat-key-pill" style="background:var(--chart-expense);"></span>${isForecast ? 'Прогноз трат' : 'Все расходы'}</div>
           <div class="stat-val num" style="font-size:14.5px;">${formatMoney(totalOut)}</div>
         </div>
         <div>
-          <div class="stat-label">${isForecast ? 'Итого в копилку' : 'Копилка'}</div>
+          <div class="stat-label stat-label-key"><span class="stat-key-pill" style="background:var(--chart-saving);"></span>${isForecast ? 'В копилку' : 'Копилка'}</div>
           <div class="stat-val num" style="font-size:14.5px;">${formatMoney(savedVal)}</div>
         </div>
       </div>
@@ -75,11 +85,11 @@ export function renderAnalyticsTab(m, analyticsMode) {
     </section>
 
     <section class="surface surface-tight">
-      <div class="section-header" style="margin-bottom:14px;">
-        <h2 class="section-title">${esc(splineTitle)}</h2>
-        <span class="lime-badge num" style="${isForecast ? 'background:var(--sky); color:#0A0A0C;' : ''}">${splineBadgeVal}</span>
+      <div class="section-header" style="margin-bottom:10px;">
+        <h2 class="section-title">${esc(trendTitle)}</h2>
+        <span class="chart-badge ${isForecast ? 'is-forecast' : 'is-spend'} num">${trendBadgeVal}</span>
       </div>
-      ${renderSplineWave(splineValues, m.splineLabels, splineStroke)}
+      ${trendChartHtml}
     </section>
 
     <section class="surface surface-tight">

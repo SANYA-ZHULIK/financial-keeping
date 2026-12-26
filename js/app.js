@@ -315,7 +315,45 @@ importFileInput.addEventListener('change', (e) => {
   reader.readAsText(file);
 });
 
+function activateChartItem(el) {
+  const ringChart = el.closest('[data-ring-chart]');
+  if (ringChart && el.dataset.ringIdx !== undefined) {
+    const idx = el.dataset.ringIdx;
+    ringChart.querySelectorAll('[data-ring-idx]').forEach((item) => {
+      item.classList.toggle('is-active', item.dataset.ringIdx === idx);
+    });
+    const pctEl = ringChart.querySelector('[data-ring-readout="pct"]');
+    const nameEl = ringChart.querySelector('[data-ring-readout="name"]');
+    const amtEl = ringChart.querySelector('[data-ring-readout="amount"]');
+    if (pctEl) pctEl.textContent = el.dataset.ringPct || '';
+    if (nameEl) nameEl.textContent = el.dataset.ringName || '';
+    if (amtEl) amtEl.textContent = el.dataset.ringAmount || '';
+    return true;
+  }
+
+  const chartWrap = el.closest('[data-interactive-chart]');
+  if (chartWrap && el.dataset.chartIdx !== undefined) {
+    const idx = el.dataset.chartIdx;
+    chartWrap.querySelectorAll('[data-chart-idx]').forEach((item) => {
+      item.classList.toggle('is-active', item.dataset.chartIdx === idx);
+    });
+    chartWrap.querySelectorAll('[data-chart-axis]').forEach((lbl) => {
+      lbl.classList.toggle('active', lbl.dataset.chartAxis === idx);
+    });
+    const labelEl = chartWrap.querySelector('[data-chart-readout="label"]');
+    const valEl = chartWrap.querySelector('[data-chart-readout="value"]');
+    if (labelEl) labelEl.textContent = el.dataset.chartLabel || '';
+    if (valEl) valEl.textContent = el.dataset.chartValue || '';
+    return true;
+  }
+
+  return false;
+}
+
 mainEl.addEventListener('click', (e) => {
+  const chartTarget = e.target.closest('[data-ring-idx], [data-chart-idx]');
+  if (chartTarget && activateChartItem(chartTarget)) return;
+
   const target = e.target.closest('[data-action]');
   if (!target) return;
   handleAction(target);
@@ -323,6 +361,12 @@ mainEl.addEventListener('click', (e) => {
 
 mainEl.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
+  const chartTarget = e.target.closest('[data-ring-idx], [data-chart-idx]');
+  if (chartTarget) {
+    e.preventDefault();
+    activateChartItem(chartTarget);
+    return;
+  }
   const target = e.target.closest('[role="button"][data-action]');
   if (!target) return;
   e.preventDefault();

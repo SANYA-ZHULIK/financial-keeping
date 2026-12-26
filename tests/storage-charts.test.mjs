@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { normalizeState, parseImportedJSON } from '../js/storage.js';
-import { renderSegmentedRing, renderSplineWave } from '../js/charts.js';
+import { renderSegmentedRing, renderSpendingBars, renderSplineWave } from '../js/charts.js';
 import { esc, parseAmountValue, sanitizeColor } from '../js/utils.js';
 
 describe('Storage normalization and JSON import validation', () => {
@@ -76,6 +76,18 @@ describe('Charts security and edge cases', () => {
     assert.ok(!html.includes('<script>'));
     assert.ok(html.includes('&lt;script&gt;'));
     assert.ok(html.includes('stroke="#D4FF52"'));
+    assert.ok(html.includes('linearGradient'));
+  });
+
+  it('renders spending bars with peak highlight and handles empty spending', () => {
+    const emptyHtml = renderSpendingBars([0, 0, 0, 0, 0, 0], ['1', '2', '3', '4', '5', '6']);
+    assert.ok(emptyHtml.includes('empty-state'));
+
+    const barsHtml = renderSpendingBars([0, 120, 450, 80, 200, 10], ['1 дек', '6 дек', '<b>11 дек</b>', '16 дек', '21 дек', '26 дек']);
+    assert.ok(!barsHtml.includes('<b>11 дек</b>'));
+    assert.ok(barsHtml.includes('&lt;b&gt;11 дек&lt;/b&gt;'));
+    assert.ok(barsHtml.includes('data-chart-idx="2"'));
+    assert.ok(barsHtml.includes('450 BYN'));
   });
 });
 

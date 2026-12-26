@@ -26,6 +26,19 @@
   --amber: #FFA94D;
   --sky: #8ED1FC;
 
+  /* Chart Palette */
+  --chart-track: rgba(255, 255, 255, 0.065);
+  --chart-grid: rgba(255, 255, 255, 0.065);
+  --chart-income: #D4FF52;
+  --chart-expense: #FF7B7B;
+  --chart-saving: #FFA94D;
+  --chart-spend: #D4FF52;
+  --chart-spend-soft: rgba(212, 255, 82, 0.14);
+  --chart-spend-ink: #D4FF52;
+  --chart-forecast: #7DD3FC;
+  --chart-forecast-soft: rgba(125, 211, 252, 0.15);
+  --chart-forecast-ink: #7DD3FC;
+
   --radius-card: 22px;
   --radius-sm: 14px;
   --radius-pill: 999px;
@@ -54,6 +67,18 @@
   --coral-soft: rgba(220, 38, 38, 0.1);
   --amber: #D97706;
   --sky: #2563EB;
+
+  --chart-track: rgba(0, 0, 0, 0.055);
+  --chart-grid: rgba(0, 0, 0, 0.07);
+  --chart-income: #10B981;
+  --chart-expense: #EF4444;
+  --chart-saving: #F59E0B;
+  --chart-spend: #10B981;
+  --chart-spend-soft: rgba(16, 185, 129, 0.12);
+  --chart-spend-ink: #059669;
+  --chart-forecast: #2563EB;
+  --chart-forecast-soft: rgba(37, 99, 235, 0.11);
+  --chart-forecast-ink: #1D4ED8;
 }
 
 * {
@@ -623,7 +648,7 @@ button, input, select {
 }
 
 /* =========================================================================
-   ANALYTICS CHARTS (Clean, spacious, zero dot noise)
+   ANALYTICS CHARTS (Precision fintech visuals, dark & light ready)
    ========================================================================= */
 .toggle-row {
   display: flex;
@@ -648,6 +673,7 @@ button, input, select {
   padding: 6px 14px;
   border-radius: var(--radius-pill);
   cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
 }
 
 .pill-toggle-btn.active {
@@ -656,31 +682,31 @@ button, input, select {
   font-weight: 600;
 }
 
-.lime-badge {
+.chart-badge {
   display: inline-flex;
   align-items: center;
   padding: 4px 11px;
   border-radius: var(--radius-pill);
-  background: var(--lime);
-  color: var(--lime-ink);
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
+.chart-badge.is-spend {
+  background: var(--chart-spend-soft);
+  color: var(--chart-spend-ink);
+}
+
+.chart-badge.is-forecast {
+  background: var(--chart-forecast-soft);
+  color: var(--chart-forecast-ink);
+}
+
+/* Segmented Donut Ring */
 .ring-layout {
   display: flex;
   align-items: center;
-  gap: 18px;
-}
-
-@media (max-width: 365px) {
-  .ring-layout {
-    gap: 12px;
-  }
-  .ring-box {
-    width: 122px;
-    height: 122px;
-  }
+  gap: 16px;
 }
 
 .ring-box {
@@ -688,6 +714,23 @@ button, input, select {
   width: 138px;
   height: 138px;
   flex-shrink: 0;
+}
+
+.ring-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.ring-arc {
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.22s ease, stroke-width 0.22s ease;
+}
+
+.ring-arc.is-active {
+  opacity: 1;
 }
 
 .ring-center {
@@ -698,22 +741,32 @@ button, input, select {
   align-items: center;
   justify-content: center;
   text-align: center;
+  pointer-events: none;
+  padding: 0 16px;
 }
 
 .ring-pct {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.04em;
+  line-height: 1.05;
 }
 
 .ring-sub {
   font-size: 11px;
+  font-weight: 500;
   color: var(--text-secondary);
-  margin-top: 2px;
-  max-width: 90px;
+  margin-top: 3px;
+  max-width: 92px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ring-amt {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
 }
 
 .bar-legend {
@@ -721,14 +774,27 @@ button, input, select {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 3px;
 }
 
 .bar-legend-item {
+  width: 100%;
+  border: none;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.16s ease, opacity 0.16s ease;
+}
+
+.bar-legend-item:hover,
+.bar-legend-item.is-active {
+  background: var(--bg-surface-2);
 }
 
 .bar-legend-left {
@@ -739,9 +805,9 @@ button, input, select {
 }
 
 .legend-swatch {
-  width: 3px;
+  width: 3.5px;
   height: 14px;
-  border-radius: 3px;
+  border-radius: 99px;
   flex-shrink: 0;
 }
 
@@ -751,27 +817,56 @@ button, input, select {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color 0.16s ease;
+}
+
+.bar-legend-item.is-active .legend-name {
+  color: var(--text-primary);
+  font-weight: 500;
 }
 
 .legend-pct {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+@media (max-width: 365px) {
+  .ring-layout {
+    gap: 10px;
+  }
+  .ring-box {
+    width: 122px;
+    height: 122px;
+  }
+  .ring-pct {
+    font-size: 21px;
+  }
 }
 
 /* Stacked Ratio Bar */
 .stacked-bar {
   display: flex;
-  height: 8px;
+  height: 9px;
   border-radius: 99px;
   overflow: hidden;
   gap: 3px;
-  margin: 12px 0 14px;
+  margin: 14px 0 16px;
 }
 
 .stacked-seg {
   height: 100%;
   border-radius: 99px;
+  min-width: 6px;
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stacked-seg-empty {
+  width: 100%;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--chart-track);
 }
 
 .ratio-stats {
@@ -780,12 +875,117 @@ button, input, select {
   gap: 10px;
 }
 
+.stat-label-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.stat-key-pill {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+
+/* Interactive Bar & Area Spline Charts */
+.interactive-chart {
+  display: flex;
+  flex-direction: column;
+}
+
+.chart-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-surface-2);
+}
+
+.chart-readout-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.chart-readout-val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.chart-svg {
+  display: block;
+  overflow: visible;
+}
+
+.chart-y-label {
+  font-size: 10px;
+  fill: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-col {
+  cursor: pointer;
+  outline: none;
+}
+
+.bar-col .bar-fill {
+  opacity: 0.38;
+  transition: opacity 0.2s ease;
+}
+
+.bar-col.is-active .bar-fill,
+.bar-col:hover .bar-fill {
+  opacity: 1;
+}
+
+.spline-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.spline-node .spline-guide,
+.spline-node .spline-halo {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.spline-node .spline-dot {
+  opacity: 0;
+  transition: opacity 0.18s ease, r 0.18s ease;
+}
+
+.spline-node.is-active .spline-guide,
+.spline-node.is-active .spline-halo,
+.spline-node.is-active .spline-dot,
+.spline-node:hover .spline-dot {
+  opacity: 1;
+}
+
 .spline-axis {
   display: flex;
   justify-content: space-between;
-  margin-top: 8px;
-  font-size: 11px;
+  margin-top: 6px;
+  font-size: 10.5px;
   color: var(--text-muted);
+}
+
+.spline-axis-bars {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  padding-right: 11.2%;
+  text-align: center;
+}
+
+.spline-axis-padded {
+  padding-right: 11.2%;
+}
+
+.spline-axis span {
+  transition: color 0.16s ease;
 }
 
 .spline-axis span.active {

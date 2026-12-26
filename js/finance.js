@@ -356,6 +356,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
   const buckets = [];
   const projectedSavingsBuckets = [];
   const bucketLabels = [];
+  const projectedSavingsLabels = [];
   const bucketCount = 6;
   const step = totalDays / bucketCount;
   const netAfterFixed = incomeBase + balanceOffset - totalFixedBills;
@@ -385,6 +386,9 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
 
     const labelDate = new Date(bounds.startDate.getFullYear(), bounds.startDate.getMonth(), bounds.startDate.getDate() + startIdx);
     bucketLabels.push(`${labelDate.getDate()} ${MONTH_GEN_SHORT[labelDate.getMonth()]}`);
+
+    const endLabelDate = new Date(bounds.startDate.getFullYear(), bounds.startDate.getMonth(), bounds.startDate.getDate() + Math.max(startIdx, endIdx - 1));
+    projectedSavingsLabels.push(`${endLabelDate.getDate()} ${MONTH_GEN_SHORT[endLabelDate.getMonth()]}`);
   }
 
   // Unified piggy bank: allocated goal balances + unallocated stashSaved
@@ -441,7 +445,8 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     spentByDay,
     splineBuckets: buckets,
     projectedSavingsBuckets,
-    splineLabels: bucketLabels
+    splineLabels: bucketLabels,
+    projectedSavingsLabels
   };
 }
 

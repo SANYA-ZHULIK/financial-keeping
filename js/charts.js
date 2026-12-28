@@ -98,6 +98,44 @@ function buildMonotonePath(pts) {
 }
 
 /**
+ * Gently widens tiny pie slices (< 3.6%) so 1%–2% wedges remain visually crisp and tappable
+ * while keeping larger slices faithful to real proportions and summing to exact 1.0.
+ */
+export function computeVisualPieShares(realShares) {
+  if (!Array.isArray(realShares) || realShares.length <= 1) {
+    return realShares.map(() => 1);
+  }
+
+  const n = realShares.length;
+  const maxFloor = Math.min(0.024, 0.45 / n);
+  const rampEnd = 0.036;
+
+  const lifted = realShares.map((s) => {
+    if (s <= 0) return 0;
+    if (s >= rampEnd) return s;
+    const t = s / rampEnd;
+    return maxFloor + t * (rampEnd - maxFloor);
+  });
+
+  const extra = lifted.reduce((acc, v, i) => acc + Math.max(0, v - realShares[i]), 0);
+  if (extra <= 0) return realShares.slice();
+
+  const donorSum = realShares.reduce((acc, s) => (s >= rampEnd ? acc + (s - rampEnd) : acc), 0);
+  if (donorSum <= extra || donorSum <= 0) {
+    const total = lifted.reduce((a, b) => a + b, 0) || 1;
+    return lifted.map((v) => v / total);
+  }
+
+  return lifted.map((v, i) => {
+    if (realShares[i] >= rampEnd) {
+      const surplus = realShares[i] - rampEnd;
+      return v - extra * (surplus / donorSum);
+    }
+    return v;
+  });
+}
+
+/**
  * Interactive solid filled pie chart with inline % labels and tactile radial wedge pop-out.
  */
 export function renderSegmentedRing(categoryStats, totalExpense) {
@@ -134,11 +172,15 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
   const r = 72;
   const popDist = 7.5;
 
+  const realShares = items.map((item) => item.spent / totalExpense);
+  const visualShares = computeVisualPieShares(realShares);
+
   let startAngle = -Math.PI / 2; // 12 o'clock, clockwise
 
   const slicesHtml = items.map((item, idx) => {
-    const share = item.spent / totalExpense;
-    const sweep = share * Math.PI * 2;
+    const share = realShares[idx];
+    const visualShare = visualShares[idx];
+    const sweep = visualShare * Math.PI * 2;
     const endAngle = startAngle + sweep;
     const midAngle = startAngle + sweep / 2;
     const pct = Math.round(share * 100);
@@ -149,7 +191,7 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
     const popY = items.length > 1 ? Math.sin(midAngle) * popDist : 0;
 
     let shapeHtml;
-    if (items.length === 1 || share >= 0.999) {
+    if (items.length === 1 || visualShare >= 0.999) {
       shapeHtml = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${item.color}" />`;
     } else {
       const x1 = cx + Math.cos(startAngle) * r;
@@ -165,14 +207,14 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
     if (pct >= 5) {
       const labelR = items.length === 1
         ? 0
-        : share >= 0.30
+        : visualShare >= 0.30
           ? r * 0.56
-          : share >= 0.12
+          : visualShare >= 0.12
             ? r * 0.64
             : r * 0.72;
       const lx = cx + Math.cos(midAngle) * labelR;
       const ly = cy + Math.sin(midAngle) * labelR;
-      const fontSize = share >= 0.16 ? 12.5 : share >= 0.08 ? 11 : 9.8;
+      const fontSize = visualShare >= 0.16 ? 12.5 : visualShare >= 0.08 ? 11 : 9.8;
       labelHtml = `
         <text
           x="${lx.toFixed(1)}"

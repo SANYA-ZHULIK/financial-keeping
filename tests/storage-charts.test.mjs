@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { normalizeState, parseImportedJSON } from '../js/storage.js';
-import { renderCashflowCurves, renderSegmentedRing, renderSpendingBars, renderSplineWave } from '../js/charts.js';
+import { computeVisualPieShares, renderCashflowCurves, renderSegmentedRing, renderSpendingBars, renderSplineWave } from '../js/charts.js';
 import { esc, parseAmountValue, sanitizeColor } from '../js/utils.js';
 
 describe('Storage normalization and JSON import validation', () => {
@@ -107,6 +107,29 @@ describe('Charts security and edge cases', () => {
     assert.ok(html.includes('--pop-x:'), 'Should compute radial pop-out offsets');
     assert.ok(html.includes('Остальные'), 'Overflow bucket should be labeled Остальные when Прочее is already in top 5');
     assert.equal((html.match(/legend-name">Прочее</g) || []).length, 1);
+  });
+
+  it('gently widens tiny pie slices while keeping real proportions and 1% labels intact', () => {
+    const real = [0.28, 0.27, 0.22, 0.13, 0.09, 0.01];
+    const visual = computeVisualPieShares(real);
+    const sum = visual.reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(sum - 1) < 1e-9, `Visual shares must sum to 1, got ${sum}`);
+    assert.ok(visual[5] > 0.024 && visual[5] < 0.032, `1% slice should be gently widened to ~2.7%, got ${visual[5]}`);
+    assert.ok(visual[0] > 0.27 && visual[0] < 0.28, `Large slice should shift by <1%, got ${visual[0]}`);
+    for (let i = 0; i < visual.length - 1; i++) {
+      assert.ok(visual[i] > visual[i + 1], 'Monotonic order of slices must be preserved');
+    }
+
+    const html = renderSegmentedRing([
+      { id: 'groceries', name: 'Продукты', color: '#8ED1FC', spent: 280 },
+      { id: 'other', name: 'Прочее', color: '#71717A', spent: 270 },
+      { id: 'transport', name: 'Транспорт', color: '#818CF8', spent: 220 },
+      { id: 'home', name: 'Дом', color: '#A5B4FC', spent: 130 },
+      { id: 'cafes', name: 'Кафе', color: '#FFA94D', spent: 90 },
+      { id: 'health', name: 'Здоровье', color: '#7BD88F', spent: 10 }
+    ], 1000);
+    assert.ok(html.includes('data-ring-pct="1%"'), 'Displayed percentage must stay real 1%');
+    assert.ok(html.includes('28%'));
   });
 
   it('renders dual-line cashflow curves with expense/income labels, KPIs, breakdown, and escapes inputs', () => {

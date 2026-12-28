@@ -109,8 +109,76 @@ export async function testIngestSms(cfg, text, sender = 'Belarusbank', fetchImpl
   return callSupabaseRpc(cfg, 'finflow_ingest_sms', { p_text: text, p_sender: sender }, fetchImpl);
 }
 
+const GENERIC_SMS_NOTES = new Set(['Оплата (Беларусбанк)', 'Зачисление (Беларусбанк)']);
+const CROSS_SOURCE_DEDUPE_MS = 15 * 60 * 1000;
+const SAME_SOURCE_DEDUPE_MS = 2 * 60 * 1000;
+
+export function cleanSmsNote(rawNote, txType = 'expense') {
+  let note = String(rawNote || '').trim();
+  note = note.replace(/>[A-ZА-ЯЁ0-9\s._/-]+>[A-Z]{2}.*$/i, '');
+  note = note.replace(/^(?:BYN|BR)\s+/i, '');
+  note = note.replace(/["'`«»]/g, '');
+  note = note.replace(/\s+/g, ' ').replace(/^[\s.,]+|[\s.,]+$/g, '').slice(0, 60);
+  if (!note || /^KARTA\s*#/i.test(note)) {
+    return txType === 'income' ? 'Зачисление (Беларусбанк)' : 'Оплата (Беларусбанк)';
+  }
+  return note;
+}
+
+export function normalizeMerchantKey(note) {
+  const cleaned = cleanSmsNote(note);
+  if (GENERIC_SMS_NOTES.has(cleaned)) return '';
+  return cleaned.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '');
+}
+
+function detectSmsSource(sms) {
+  if (sms.sender === 'ApplePay') return 'apple_pay';
+  const raw = `${sms.raw_text || ''} ${sms.note || ''}`;
+  const hasBankMarkers = (sms.card_balance !== null && sms.card_balance !== undefined)
+    || /(OSTATOK|OST\.?|DOSTUPNO|MCC[:\s#]*\d{4}|DATA\s+\d{2}\.\d{2}\.\d{4}|>[A-ZА-ЯЁ0-9\s._/-]+>[A-Z]{2})/i.test(raw);
+  if (!hasBankMarkers && /^(?:BYN|BR)\s+/i.test(String(sms.note || '').trim())) {
+    return 'apple_pay';
+  }
+  return 'belarusbank_sms';
+}
+
+function merchantsMatch(keyA, keyB) {
+  if (!keyA || !keyB || keyA.length < 4 || keyB.length < 4) return false;
+  return keyA === keyB || keyA.includes(keyB) || keyB.includes(keyA);
+}
+
+function findDuplicateTransaction(transactions, incoming) {
+  const inTs = incoming.smsCreatedAt ? Date.parse(incoming.smsCreatedAt) : NaN;
+  const inKey = normalizeMerchantKey(incoming.note);
+
+  for (let i = transactions.length - 1; i >= 0; i--) {
+    const tx = transactions[i];
+    if (tx.smsId && tx.smsId === incoming.smsId) return tx;
+
+    if (tx.type !== incoming.type) continue;
+    if (Math.abs((Number(tx.amount) || 0) - incoming.amount) >= 0.005) continue;
+
+    const exTs = tx.smsCreatedAt ? Date.parse(tx.smsCreatedAt) : NaN;
+    const hasBothTs = Number.isFinite(inTs) && Number.isFinite(exTs);
+    const diffMs = hasBothTs ? Math.abs(inTs - exTs) : NaN;
+
+    const exKey = normalizeMerchantKey(tx.note);
+    const sameMerchant = merchantsMatch(exKey, inKey);
+    const differentSource = Boolean(tx.source && incoming.source && tx.source !== incoming.source);
+
+    if (hasBothTs) {
+      if (diffMs <= SAME_SOURCE_DEDUPE_MS) return tx;
+      if (diffMs <= CROSS_SOURCE_DEDUPE_MS && (differentSource || sameMerchant)) return tx;
+    } else if (tx.date === incoming.date && (sameMerchant || (differentSource && (!exKey || !inKey)))) {
+      return tx;
+    }
+  }
+  return null;
+}
+
 /**
- * Pure merge helper: imports pending bank SMS items into `state` without duplicates.
+ * Pure merge helper: imports pending bank SMS / Apple Pay items into `state` without duplicates.
+ * Deduplicates both by smsId AND by Apple Pay + Belarusbank SMS pairs for the same card transaction.
  * Returns { importedCount, ackIds }.
  */
 export function applyPendingSmsToState(state, pendingSms = []) {
@@ -118,19 +186,14 @@ export function applyPendingSmsToState(state, pendingSms = []) {
     return { importedCount: 0, ackIds: [] };
   }
 
-  const existingSmsIds = new Set(
-    (state.transactions || []).map((tx) => tx.smsId).filter(Boolean)
-  );
   const validCatIds = new Set((state.categories || []).map((c) => c.id));
-
   let importedCount = 0;
+  let enrichedAny = false;
   const ackIds = [];
 
   for (const sms of pendingSms) {
     if (!sms || !sms.id) continue;
     ackIds.push(sms.id);
-
-    if (existingSmsIds.has(sms.id)) continue;
 
     const amt = Math.round((Number(sms.amount) || 0) * 100) / 100;
     if (amt <= 0) continue;
@@ -141,23 +204,55 @@ export function applyPendingSmsToState(state, pendingSms = []) {
     const txDate = (typeof sms.tx_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sms.tx_date))
       ? sms.tx_date
       : formatDateISO(new Date());
+    const source = detectSmsSource(sms);
+    const cleanNote = cleanSmsNote(sms.note, txType);
+    const smsCreatedAt = typeof sms.created_at === 'string' && sms.created_at.trim()
+      ? sms.created_at.trim()
+      : undefined;
 
-    state.transactions.push({
-      id: uid('tx'),
+    const incoming = {
       smsId: sms.id,
-      source: sms.sender === 'ApplePay' ? 'apple_pay' : 'belarusbank_sms',
+      source,
       type: txType,
       amount: amt,
       categoryId: catId,
       date: txDate,
-      note: String(sms.note || '').trim() || (txType === 'income' ? 'Зачисление (Беларусбанк)' : 'Оплата (Беларусбанк)')
+      note: cleanNote,
+      smsCreatedAt
+    };
+
+    const dup = findDuplicateTransaction(state.transactions, incoming);
+    if (dup) {
+      // Enrich an existing Apple Pay entry when the richer Belarusbank SMS arrives second
+      if (source === 'belarusbank_sms') {
+        if ((dup.categoryId === 'other' || dup.categoryId === 'other_inc') && catId !== defaultCat) {
+          dup.categoryId = catId;
+          enrichedAny = true;
+        }
+        if (GENERIC_SMS_NOTES.has(dup.note) && !GENERIC_SMS_NOTES.has(cleanNote)) {
+          dup.note = cleanNote;
+          enrichedAny = true;
+        }
+      }
+      continue;
+    }
+
+    state.transactions.push({
+      id: uid('tx'),
+      smsId: sms.id,
+      source,
+      type: txType,
+      amount: amt,
+      categoryId: catId,
+      date: txDate,
+      note: cleanNote,
+      ...(smsCreatedAt ? { smsCreatedAt } : {})
     });
 
-    existingSmsIds.add(sms.id);
     importedCount += 1;
   }
 
-  if (importedCount > 0) {
+  if (importedCount > 0 || enrichedAny) {
     state.isDemo = false;
     state.updatedAt = new Date().toISOString();
   }

@@ -43,6 +43,7 @@ export function createEmptyMonthPlan() {
   return {
     plannedIncome: 0,
     balanceOffset: 0,
+    liveBalance: false,
     savingsTarget: 0,
     fixedBills: [],
     categoryLimits: {}
@@ -96,6 +97,8 @@ export function createDemoState(now = new Date()) {
     months: {
       [monthKey]: {
         plannedIncome: 3400,
+        balanceOffset: 0,
+        liveBalance: true,
         savingsTarget: 680,
         fixedBills: [
           { id: 'bill_rent', name: 'Аренда жилья', amount: 1050, day: 5, paid: todayDay >= 5 },
@@ -174,7 +177,10 @@ function sanitizeTransactions(txs) {
       ...(tx.goalId ? { goalId: String(tx.goalId) } : {}),
       date: tx.date,
       note: typeof tx.note === 'string' ? tx.note : '',
-      ...(tx.isAdjustment ? { isAdjustment: true } : {})
+      ...(tx.isAdjustment ? { isAdjustment: true } : {}),
+      ...(typeof tx.smsId === 'string' && tx.smsId.trim() ? { smsId: tx.smsId.trim() } : {}),
+      ...(typeof tx.source === 'string' && tx.source.trim() ? { source: tx.source.trim() } : {}),
+      ...(typeof tx.smsCreatedAt === 'string' && tx.smsCreatedAt.trim() ? { smsCreatedAt: tx.smsCreatedAt.trim() } : {})
     }));
 }
 
@@ -204,8 +210,13 @@ function sanitizeMonths(months) {
       }
     }
 
+    const rawOffset = Number(plan.balanceOffset);
+    const balanceOffset = Number.isFinite(rawOffset) ? Math.round(rawOffset * 100) / 100 : 0;
+
     result[key] = {
       plannedIncome: Math.max(0, Math.round((Number(plan.plannedIncome) || 0) * 100) / 100),
+      balanceOffset,
+      ...(plan.liveBalance ? { liveBalance: true } : {}),
       savingsTarget: Math.max(0, Math.round((Number(plan.savingsTarget) || 0) * 100) / 100),
       fixedBills,
       categoryLimits
@@ -242,6 +253,7 @@ export function normalizeState(rawData, { forceNonDemo = false } = {}) {
   return {
     version: CURRENT_VERSION,
     isDemo: forceNonDemo ? false : Boolean(rawData.isDemo),
+    ...(typeof rawData.updatedAt === 'string' && rawData.updatedAt.trim() ? { updatedAt: rawData.updatedAt.trim() } : {}),
     stashSaved,
     settings: {
       theme: rawData.settings?.theme === 'light' ? 'light' : 'dark',
@@ -301,6 +313,7 @@ export function ensureMonthPlan(state, monthKey) {
       state.months[monthKey] = {
         plannedIncome: prev.plannedIncome || 0,
         balanceOffset: 0,
+        liveBalance: false,
         savingsTarget: prev.savingsTarget || 0,
         fixedBills: (prev.fixedBills || []).map((b) => ({
           ...b,

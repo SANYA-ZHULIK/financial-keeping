@@ -167,7 +167,7 @@ begin
 end;
 $$;
 
--- RPC 2: Ingest SMS from iPhone Shortcuts (Belarusbank Latin & Cyrillic support)
+-- RPC 2: Ingest SMS from iPhone Shortcuts (Belarusbank Latin & Cyrillic + Apple Pay dedupe)
 create or replace function public.finflow_ingest_sms(
   p_secret text,
   p_text text,
@@ -181,6 +181,7 @@ as $$
 declare
   v_clean text := trim(coalesce(p_text, ''));
   v_upper text := upper(v_clean);
+  v_sender text := coalesce(nullif(trim(p_sender), ''), 'Belarusbank');
   v_type text := 'unknown';
   v_amount numeric(12, 2);
   v_balance numeric(12, 2);
@@ -188,13 +189,18 @@ declare
   v_bal_match text[];
   v_place_match text[];
   v_note text := '';
+  v_norm_note text := '';
   v_cat text := 'other';
-  v_dup_id uuid;
+  v_is_bank_sms boolean := false;
+  v_dup_row record;
   v_new_id uuid;
 begin
   if not public._finflow_check_secret(p_secret) then
     raise exception 'Unauthorized' using errcode = '28000';
   end if;
+
+  -- Serialize concurrent Apple Pay + Belarusbank SMS webhook calls to prevent race-condition duplicates
+  perform pg_advisory_xact_lock(hashtext('finflow_ingest_sms'));
 
   if length(v_clean) < 5 then
     return jsonb_build_object('ok', false, 'reason', 'empty_sms');
@@ -205,8 +211,8 @@ begin
     return jsonb_build_object('ok', true, 'ignored', true, 'reason', 'otp_code');
   end if;
 
-  -- Determine transaction type (income vs expense)
-  if v_upper ~ '(ZACHISLEN|ЗАЧИСЛЕН|POPOLNEN|ПОПОЛНЕН|VOZVRAT|ВОЗВРАТ|POSTUPLEN|ПОСТУПЛЕН|CREDIT|ПРИХОД|ОТМЕНА)' then
+  -- Determine transaction type (income vs expense, Latin & Cyrillic)
+  if v_upper ~ '(ZACHISL|ЗАЧИСЛ|POPOLN|ПОПОЛН|VOZVR|ВОЗВР|POSTUPL|ПОСТУПЛ|CREDIT|PRIHOD|ПРИХОД|OTMENA|ОТМЕНА|PEREVOD NA KART|ПЕРЕВОД НА КАРТ)' then
     v_type := 'income';
   elsif v_upper ~ '(OPLATA|ОПЛАТ|SPISAN|СПИСАН|POKUPK|ПОКУПК|NALICHN|НАЛИЧН|VYDACHA|ВЫДАЧА|PEREVOD|ПЕРЕВОД|DEBIT|РАСХОД|СНЯТИЕ|SNYATIE|PLATEZH|ПЛАТЕЖ)' then
     v_type := 'expense';
@@ -232,34 +238,34 @@ begin
     v_type := 'expense';
   end if;
 
-  -- Deduplicate identical SMS OR same-amount/type operation within 3 minutes (prevents Apple Pay + SMS double entry)
-  select id into v_dup_id
-  from public.finflow_sms_inbox
-  where created_at > now() - interval '3 minutes'
-    and (
-      raw_text = v_clean
-      or (v_amount is not null and amount = v_amount and tx_type = v_type)
-    )
-  limit 1;
-
-  if v_dup_id is not null then
-    return jsonb_build_object('ok', true, 'duplicate', true, 'id', v_dup_id);
+  v_is_bank_sms := (v_sender <> 'ApplePay') and (
+    v_balance is not null
+    or v_upper ~ '(OSTATOK|OST\.?|DOSTUPNO|MCC[:\s#]*[0-9]{4}|DATA\s+[0-9]{2}\.[0-9]{2}\.[0-9]{4}|KARTA|КАРТА)'
+  );
+  if not v_is_bank_sms and v_sender = 'Belarusbank' and v_upper ~ 'BYN\s+BYN' then
+    v_sender := 'ApplePay';
   end if;
 
-  -- Extract merchant / place:
+  -- Extract & clean merchant / place BEFORE deduplication:
   -- 1) Belarusbank SMS format: "... DATA 24.12.2026 23:15:13 A1.BY>MINSK>BY MCC:4814 ..."
   -- 2) Explicit "Место: ..."
-  -- 3) Apple Pay format: "OPLATA 12,50 BYN EVROOPT"
+  -- 3) Apple Pay format: "OPLATA 12,50 BYN EVROOPT" or "14,90 BYN BYN Shop ..."
   v_place_match := regexp_match(v_clean, '(?:DATA|ДАТА)\s+[0-9]{2}\.[0-9]{2}\.[0-9]{4}(?:\s+[0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?\s+(.+?)(?:\s+MCC[:\s]|\s+OSTATOK|\s+OST\.?|\s+DOSTUPNO|\s+ОСТАТОК|$)', 'i');
   if v_place_match is null then
     v_place_match := regexp_match(v_clean, '(?:MESTO|МЕСТО)[:\s]+([^\n]+)', 'i');
   end if;
   if v_place_match is null then
-    v_place_match := regexp_match(v_clean, '(?:BYN|BR)[,;\s]+([^.,;\n]+?)(?:\s+(?:KARTA|КАРТА|MCC|OSTATOK|OST|DOSTUPNO|ОСТАТОК|ДОСТУПНО)|$)', 'i');
+    v_place_match := regexp_match(v_clean, '(?:BYN|BR)[,;\s]+([^;\n]+?)(?:\s+(?:KARTA|КАРТА|MCC|OSTATOK|OST|DOSTUPNO|ОСТАТОК|ДОСТУПНО)|$)', 'i');
   end if;
   if v_place_match is not null then
-    v_note := regexp_replace(trim(v_place_match[1]), '>[A-ZА-Я0-9\s._-]+>[A-Z]{2}$', '', 'i');
-    v_note := left(trim(both ' ''".' from v_note), 60);
+    v_note := trim(v_place_match[1]);
+    -- Strip ">CITY>BY..." suffix from Belarusbank terminal descriptors
+    v_note := regexp_replace(v_note, '>[A-ZА-ЯЁ0-9\s._/-]+>[A-Z]{2}.*$', '', 'i');
+    -- Strip duplicated leading "BYN " / "BR " from Apple Pay shortcut templates
+    v_note := regexp_replace(v_note, '^(?:BYN|BR)\s+', '', 'i');
+    -- Remove stray quotes and normalize whitespace
+    v_note := regexp_replace(v_note, '["''`«»]', '', 'g');
+    v_note := left(regexp_replace(trim(both ' .,' from v_note), '\s+', ' ', 'g'), 60);
     if upper(v_note) ~ '^KARTA\s*#' then
       v_note := '';
     end if;
@@ -268,13 +274,55 @@ begin
     v_note := case when v_type = 'income' then 'Зачисление (Беларусбанк)' else 'Оплата (Беларусбанк)' end;
   end if;
 
+  v_norm_note := lower(regexp_replace(v_note, '[^a-zа-яё0-9]+', '', 'gi'));
   v_cat := public._finflow_guess_category(v_clean, v_type);
+
+  -- Deduplicate:
+  -- 1) Identical raw_text within 15 minutes
+  -- 2) Same amount + tx_type within 2 minutes (concurrent Apple Pay + SMS or shortcut double-fire)
+  -- 3) Same amount + tx_type within 15 minutes across different sources (Apple Pay + delayed Bank SMS)
+  --    or matching normalized merchant name
+  select id, processed, category_id, note, card_balance, sender
+  into v_dup_row
+  from public.finflow_sms_inbox
+  where created_at > now() - interval '15 minutes'
+    and (
+      raw_text = v_clean
+      or (
+        v_amount is not null
+        and amount = v_amount
+        and tx_type = v_type
+        and (
+          created_at > now() - interval '2 minutes'
+          or sender <> v_sender
+          or ((card_balance is null) <> (v_balance is null))
+          or (
+            length(v_norm_note) >= 4
+            and lower(regexp_replace(note, '[^a-zа-яё0-9]+', '', 'gi')) = v_norm_note
+          )
+        )
+      )
+    )
+  order by created_at desc
+  limit 1;
+
+  if v_dup_row.id is not null then
+    -- Enrich queued Apple Pay entry when richer Belarusbank SMS (MCC category / balance) arrives second
+    if not v_dup_row.processed and v_is_bank_sms then
+      update public.finflow_sms_inbox
+      set category_id = case when category_id = 'other' and v_cat <> 'other' then v_cat else category_id end,
+          card_balance = coalesce(card_balance, v_balance),
+          note = case when note ~* '^(BYN|BR)\s+' or note in ('Оплата (Беларусбанк)', 'Зачисление (Беларусбанк)') then v_note else note end
+      where id = v_dup_row.id;
+    end if;
+    return jsonb_build_object('ok', true, 'duplicate', true, 'id', v_dup_row.id);
+  end if;
 
   insert into public.finflow_sms_inbox (
     sender, raw_text, tx_type, amount, currency, category_id, note, card_balance
   )
   values (
-    coalesce(nullif(trim(p_sender), ''), 'Belarusbank'),
+    v_sender,
     v_clean,
     v_type,
     v_amount,

@@ -51,6 +51,42 @@ describe('Storage normalization and JSON import validation', () => {
     });
     assert.equal(normalized.settings.payday, 1);
   });
+
+  it('preserves balanceOffset, liveBalance, updatedAt, and SMS transaction metadata on reload', () => {
+    const normalized = normalizeState({
+      version: 4,
+      updatedAt: '2026-12-27T18:00:00.000Z',
+      months: {
+        '2026-12': {
+          plannedIncome: 2500,
+          balanceOffset: -420.5,
+          liveBalance: true,
+          savingsTarget: 500,
+          fixedBills: [],
+          categoryLimits: {}
+        }
+      },
+      transactions: [
+        {
+          id: 'tx_1',
+          type: 'expense',
+          amount: 14.9,
+          categoryId: 'groceries',
+          date: '2026-12-27',
+          note: 'Shop',
+          smsId: 'uuid-1',
+          source: 'apple_pay',
+          smsCreatedAt: '2026-12-27T15:10:00.000Z'
+        }
+      ]
+    });
+    assert.equal(normalized.updatedAt, '2026-12-27T18:00:00.000Z');
+    assert.equal(normalized.months['2026-12'].balanceOffset, -420.5);
+    assert.equal(normalized.months['2026-12'].liveBalance, true);
+    assert.equal(normalized.transactions[0].smsId, 'uuid-1');
+    assert.equal(normalized.transactions[0].source, 'apple_pay');
+    assert.equal(normalized.transactions[0].smsCreatedAt, '2026-12-27T15:10:00.000Z');
+  });
 });
 
 describe('Charts security and edge cases', () => {

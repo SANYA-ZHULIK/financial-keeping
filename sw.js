@@ -1,10 +1,10 @@
-const CACHE_NAME = 'onyx-v16';
+const CACHE_NAME = 'onyx-v17';
 const ASSETS = [
   './',
   './index.html',
-  './manifest.json?v=16',
-  './css/styles.css?v=16',
-  './js/app.js?v=16',
+  './manifest.json?v=17',
+  './css/styles.css?v=17',
+  './js/app.js?v=17',
   './js/utils.js',
   './js/storage.js',
   './js/sync.js',

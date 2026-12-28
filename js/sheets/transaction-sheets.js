@@ -105,7 +105,9 @@ export function openSyncBalanceSheet(ctx) {
     }
 
     const plan = ensureMonthPlan(state, periodKey);
-    plan.balanceOffset = Math.round(((Number(plan.balanceOffset) || 0) + diff) * 100) / 100;
+    const netCashflow = metrics.actualIncome - metrics.paidFixedBills - metrics.actualSaved - metrics.actualExpense;
+    plan.liveBalance = true;
+    plan.balanceOffset = Math.round((target - netCashflow) * 100) / 100;
 
     state.isDemo = false;
     closeSheet();

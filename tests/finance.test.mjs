@@ -214,6 +214,73 @@ describe('computeMonthMetrics financial logic', () => {
     assert.equal(m3.freeToSpendNow, 475);
   });
 
+  it('increases currentBalance and safeTodayLeft immediately when money is credited to card (even when plannedIncome > 0)', () => {
+    const state = createEmptyState();
+    state.settings.payday = 20;
+    const now = new Date(2026, 11, 28); // Dec 28 -> 23 days remaining until Jan 19
+    const pk = getCurrentPeriodKey(now, 20);
+
+    // Case 1: User reconciled live balance while plannedIncome is also set in Plan
+    state.months[pk] = {
+      plannedIncome: 2500,
+      balanceOffset: 960,
+      liveBalance: true,
+      savingsTarget: 500,
+      fixedBills: [],
+      categoryLimits: {}
+    };
+
+    const before = computeMonthMetrics(state, pk, now);
+    assert.equal(before.currentBalance, 960);
+    assert.equal(before.freeToSpendNow, 460);
+    assert.equal(before.daysRemaining, 23);
+    assert.equal(before.safeTodayLeft, 20);
+
+    // Credit +230 BYN to card (e.g. transfer or salary) -> balance +230, safeTodayLeft +10/day
+    state.transactions.push({
+      id: 'tx_inc_1',
+      type: 'income',
+      amount: 230,
+      categoryId: 'other_inc',
+      date: '2026-12-28',
+      note: 'Зачисление'
+    });
+    const afterCredit = computeMonthMetrics(state, pk, now);
+    assert.equal(afterCredit.currentBalance, 1190);
+    assert.equal(afterCredit.freeToSpendNow, 690);
+    assert.equal(afterCredit.safeTodayLeft, 30);
+
+    // Even a salary credit increases live balance 1:1
+    state.transactions.push({
+      id: 'tx_inc_sal',
+      type: 'income',
+      amount: 230,
+      categoryId: 'salary',
+      date: '2026-12-28',
+      note: 'Аванс'
+    });
+    const afterSalary = computeMonthMetrics(state, pk, now);
+    assert.equal(afterSalary.currentBalance, 1420);
+    assert.equal(afterSalary.safeTodayLeft, 40);
+
+    // Case 2: Pure planning mode (liveBalance = false, plannedIncome = 2500) -> non-salary credit still increases balance & safeTodayLeft
+    state.months[pk].liveBalance = false;
+    state.months[pk].balanceOffset = 0;
+    state.transactions = [];
+    const planBefore = computeMonthMetrics(state, pk, now);
+    state.transactions.push({
+      id: 'tx_inc_transfer',
+      type: 'income',
+      amount: 230,
+      categoryId: 'other_inc',
+      date: '2026-12-28',
+      note: 'Перевод на карту'
+    });
+    const planAfter = computeMonthMetrics(state, pk, now);
+    assert.equal(planAfter.currentBalance, planBefore.currentBalance + 230);
+    assert.equal(Math.round((planAfter.safeTodayLeft - planBefore.safeTodayLeft) * 100) / 100, 10);
+  });
+
   it('builds 50/30/20 limits rounded to 10 BYN', () => {
     const res = build503020Limits(3000, 1000, 0.2);
     assert.equal(res.savingsTarget, 600);

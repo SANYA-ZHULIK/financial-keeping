@@ -1,9 +1,9 @@
 import { CURRENCY } from '../storage.js';
 import { formatMoney, formatMonthNameOnly, formatNumber } from '../finance.js';
-import { renderSegmentedRing, renderSpendingBars, renderSplineWave } from '../charts.js';
+import { renderCashflowCurves, renderSegmentedRing, renderSplineWave } from '../charts.js';
 import { esc } from '../utils.js';
 
-export function renderAnalyticsTab(m, analyticsMode) {
+export function renderAnalyticsTab(m, analyticsMode, trendScope = 'period') {
   const isForecast = analyticsMode === 'forecast';
   const mainVal = isForecast ? m.projectedEndBalance : m.flexibleRemaining;
   const mainLabel = isForecast ? 'Прогноз свободного остатка' : 'Свободный остаток';
@@ -24,8 +24,19 @@ export function renderAnalyticsTab(m, analyticsMode) {
   ].join('');
 
   const periodShort = formatMonthNameOnly(m.monthKey, m.payday);
-  const trendTitle = isForecast ? 'Прогноз накоплений' : `Траты (${periodShort.toLowerCase()})`;
-  const trendBadgeVal = isForecast ? formatMoney(Math.max(0, m.projectedTotalSavings)) : formatMoney(m.actualExpense);
+  const isMonthsScope = trendScope === 'months';
+
+  const trendTitle = isForecast ? 'Прогноз накоплений' : 'Расходы и доходы';
+  const trendHeaderRight = isForecast
+    ? `<span class="chart-badge is-forecast num">${formatMoney(Math.max(0, m.projectedTotalSavings))}</span>`
+    : `
+      <div class="mini-toggle" role="tablist" aria-label="Масштаб графика">
+        <button type="button" class="mini-toggle-btn ${!isMonthsScope ? 'active' : ''}" data-action="analytics-trend-scope" data-val="period">Период</button>
+        <button type="button" class="mini-toggle-btn ${isMonthsScope ? 'active' : ''}" data-action="analytics-trend-scope" data-val="months">Месяцы</button>
+      </div>
+    `;
+
+  const history = Array.isArray(m.periodHistory) ? m.periodHistory : [];
   const trendChartHtml = isForecast
     ? renderSplineWave(
         m.projectedSavingsBuckets,
@@ -33,7 +44,20 @@ export function renderAnalyticsTab(m, analyticsMode) {
         'var(--chart-forecast)',
         { prefixLabel: 'К' }
       )
-    : renderSpendingBars(m.splineBuckets, m.splineLabels, 'var(--chart-spend)');
+    : isMonthsScope
+      ? renderCashflowCurves({
+          expenses: history.map((h) => h.expense),
+          incomes: history.map((h) => h.income),
+          labels: history.map((h) => h.label),
+          fullLabels: history.map((h) => h.shortLabel),
+          defaultIdx: Math.max(0, history.length - 1)
+        })
+      : renderCashflowCurves({
+          expenses: m.splineBuckets || [],
+          incomes: m.incomeBuckets || [],
+          labels: (m.splineLabels || []).map((l) => l.toUpperCase()),
+          fullLabels: (m.splineLabels || []).map((l) => `с ${l}`)
+        });
 
   const topLeaks = m.categoryStats
     .filter((c) => c.spent > 0)
@@ -87,7 +111,7 @@ export function renderAnalyticsTab(m, analyticsMode) {
     <section class="surface surface-tight">
       <div class="section-header" style="margin-bottom:10px;">
         <h2 class="section-title">${esc(trendTitle)}</h2>
-        <span class="chart-badge ${isForecast ? 'is-forecast' : 'is-spend'} num">${trendBadgeVal}</span>
+        ${trendHeaderRight}
       </div>
       ${trendChartHtml}
     </section>

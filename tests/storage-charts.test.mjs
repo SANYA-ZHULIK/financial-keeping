@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { normalizeState, parseImportedJSON } from '../js/storage.js';
-import { renderSegmentedRing, renderSpendingBars, renderSplineWave } from '../js/charts.js';
+import { renderCashflowCurves, renderSegmentedRing, renderSpendingBars, renderSplineWave } from '../js/charts.js';
 import { esc, parseAmountValue, sanitizeColor } from '../js/utils.js';
 
 describe('Storage normalization and JSON import validation', () => {
@@ -96,15 +96,35 @@ describe('Charts security and edge cases', () => {
       { id: 'groceries', name: '<b>Продукты</b>', color: 'red;background:url(x)', spent: 400 },
       { id: 'cafes', name: 'Кафе', color: '#FFA94D', spent: 300 },
       { id: 'transport', name: 'Транспорт', color: '#818CF8', spent: 200 },
-      { id: 'leisure', name: 'Отдых', color: '#D4FF52', spent: 10 },
-      { id: 'home', name: 'Дом', color: '#A5B4FC', spent: 5 }
+      { id: 'leisure', name: 'Отдых', color: '#D4FF52', spent: 100 },
+      { id: 'home', name: 'Дом', color: '#A5B4FC', spent: 50 }
     ];
-    const html = renderSegmentedRing(stats, 1415);
+    const html = renderSegmentedRing(stats, 1550);
     assert.ok(!html.includes('<b>Продукты</b>'), 'HTML tags must be escaped');
     assert.ok(html.includes('&lt;b&gt;Продукты&lt;/b&gt;'));
     assert.ok(!html.includes('url(x)'), 'Invalid color must be sanitized');
-    assert.ok(html.includes('Остальные'), 'Overflow bucket should be labeled Остальные when Прочее is already in top 4');
+    assert.ok(html.includes('pie-slice'), 'Should render solid pie chart slices');
+    assert.ok(html.includes('--pop-x:'), 'Should compute radial pop-out offsets');
+    assert.ok(html.includes('Остальные'), 'Overflow bucket should be labeled Остальные when Прочее is already in top 5');
     assert.equal((html.match(/legend-name">Прочее</g) || []).length, 1);
+  });
+
+  it('renders dual-line cashflow curves with expense and income labels and escapes inputs', () => {
+    const emptyHtml = renderCashflowCurves({ expenses: [0, 0], incomes: [0, 0], labels: ['А', 'Б'] });
+    assert.ok(emptyHtml.includes('empty-state'));
+
+    const html = renderCashflowCurves({
+      expenses: [142, 186, 92],
+      incomes: [135, 143, 142],
+      labels: ['ФЕВ', '<img src=x>', 'АПР'],
+      defaultIdx: 1
+    });
+    assert.ok(!html.includes('<img src=x>'));
+    assert.ok(html.includes('&lt;img src=x&gt;'));
+    assert.ok(html.includes('cf-val-exp'));
+    assert.ok(html.includes('cf-val-inc'));
+    assert.ok(html.includes('− 186'));
+    assert.ok(html.includes('+ 143'));
   });
 
   it('escapes axis labels and sanitizes stroke color in renderSplineWave', () => {

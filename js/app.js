@@ -47,6 +47,7 @@ let txFilterType = 'all';
 let txFilterCategory = 'all';
 let txSearchQuery = '';
 let analyticsMode = 'month';
+let analyticsTrendScope = 'period';
 
 const mainEl = document.getElementById('app-main');
 const pageTitleEl = document.getElementById('page-title');
@@ -165,7 +166,13 @@ function render(animate = false) {
   } else if (activeTab === 'plan') {
     mainEl.innerHTML = renderPlanTab(state, metrics);
   } else if (activeTab === 'analytics') {
-    mainEl.innerHTML = renderAnalyticsTab(metrics, analyticsMode);
+    mainEl.innerHTML = renderAnalyticsTab(metrics, analyticsMode, analyticsTrendScope);
+    const cfScroll = mainEl.querySelector('[data-cf-scroll]');
+    const activeAxis = cfScroll?.querySelector('.cf-axis-btn.is-active');
+    if (cfScroll && activeAxis) {
+      const targetLeft = activeAxis.offsetLeft - cfScroll.clientWidth / 2;
+      cfScroll.scrollLeft = Math.max(0, targetLeft);
+    }
   } else if (activeTab === 'transactions') {
     mainEl.innerHTML = renderTransactionsTab(state, metrics, {
       filterType: txFilterType,
@@ -261,6 +268,9 @@ function handleAction(target) {
   } else if (action === 'analytics-mode') {
     analyticsMode = target.dataset.val;
     render(false);
+  } else if (action === 'analytics-trend-scope') {
+    analyticsTrendScope = target.dataset.val;
+    render(false);
   }
 }
 
@@ -325,9 +335,26 @@ function activateChartItem(el) {
     const pctEl = ringChart.querySelector('[data-ring-readout="pct"]');
     const nameEl = ringChart.querySelector('[data-ring-readout="name"]');
     const amtEl = ringChart.querySelector('[data-ring-readout="amount"]');
+    const colorEl = ringChart.querySelector('[data-ring-readout="color"]');
     if (pctEl) pctEl.textContent = el.dataset.ringPct || '';
     if (nameEl) nameEl.textContent = el.dataset.ringName || '';
     if (amtEl) amtEl.textContent = el.dataset.ringAmount || '';
+    if (colorEl && el.dataset.ringColor) colorEl.style.background = el.dataset.ringColor;
+    return true;
+  }
+
+  const cfChart = el.closest('[data-cf-chart]');
+  if (cfChart && el.dataset.cfIdx !== undefined) {
+    const idx = el.dataset.cfIdx;
+    cfChart.querySelectorAll('[data-cf-idx]').forEach((item) => {
+      item.classList.toggle('is-active', item.dataset.cfIdx === idx);
+    });
+    const lblEl = cfChart.querySelector('[data-cf-readout="label"]');
+    const expEl = cfChart.querySelector('[data-cf-readout="expense"]');
+    const incEl = cfChart.querySelector('[data-cf-readout="income"]');
+    if (lblEl) lblEl.textContent = el.dataset.cfLabel || '';
+    if (expEl) expEl.textContent = el.dataset.cfExpense || '';
+    if (incEl) incEl.textContent = el.dataset.cfIncome || '';
     return true;
   }
 
@@ -351,7 +378,7 @@ function activateChartItem(el) {
 }
 
 mainEl.addEventListener('click', (e) => {
-  const chartTarget = e.target.closest('[data-ring-idx], [data-chart-idx]');
+  const chartTarget = e.target.closest('[data-ring-idx], [data-cf-idx], [data-chart-idx]');
   if (chartTarget && activateChartItem(chartTarget)) return;
 
   const target = e.target.closest('[data-action]');
@@ -361,7 +388,7 @@ mainEl.addEventListener('click', (e) => {
 
 mainEl.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
-  const chartTarget = e.target.closest('[data-ring-idx], [data-chart-idx]');
+  const chartTarget = e.target.closest('[data-ring-idx], [data-cf-idx], [data-chart-idx]');
   if (chartTarget) {
     e.preventDefault();
     activateChartItem(chartTarget);

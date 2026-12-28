@@ -249,6 +249,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
 
   const spentByCategory = {};
   const spentByDay = Array(totalDays).fill(0);
+  const incomeByDay = Array(totalDays).fill(0);
 
   for (const tx of monthTxs) {
     const amt = Number(tx.amount) || 0;
@@ -256,6 +257,12 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
       if (tx.isAdjustment) adjustmentIncome += amt;
       else if (tx.categoryId === 'salary') salaryIncome += amt;
       else extraIncome += amt;
+
+      const [ty, tm, td] = tx.date.split('-').map(Number);
+      const dayIdx = diffDays(bounds.startDate, makeLocalDate(ty, tm, td));
+      if (dayIdx >= 0 && dayIdx < totalDays) {
+        incomeByDay[dayIdx] += amt;
+      }
     } else if (tx.type === 'saving') {
       actualSaved += amt;
     } else if (tx.type === 'expense') {
@@ -367,8 +374,9 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
 
   const upcomingBills = sortedFixedBills.filter((b) => !b.paid);
 
-  // 6 intervals across the exact payday period (actual spending + projected cumulative savings)
+  // 6 intervals across the exact payday period (actual spending + actual income + projected cumulative savings)
   const buckets = [];
+  const incomeBuckets = [];
   const projectedSavingsBuckets = [];
   const bucketLabels = [];
   const projectedSavingsLabels = [];
@@ -383,17 +391,20 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
   for (let i = 0; i < bucketCount; i++) {
     const startIdx = Math.floor(i * step);
     const endIdx = i === bucketCount - 1 ? totalDays : Math.min(totalDays, Math.floor((i + 1) * step));
-    let sum = 0;
+    let expSum = 0;
+    let incSum = 0;
     for (let d = startIdx; d < endIdx; d++) {
       const dayActual = spentByDay[d] || 0;
-      sum += dayActual;
+      expSum += dayActual;
+      incSum += incomeByDay[d] || 0;
       if (mode === 'past' || (mode === 'current' && d < daysElapsed)) {
         cumProjectedExpense += dayActual;
       } else {
         cumProjectedExpense += dailyProjectedExpense;
       }
     }
-    buckets.push(Math.round(sum * 100) / 100);
+    buckets.push(Math.round(expSum * 100) / 100);
+    incomeBuckets.push(Math.round(incSum * 100) / 100);
 
     const frac = endIdx / Math.max(1, totalDays);
     const projectedAtPoint = Math.round((netAfterFixed * frac - cumProjectedExpense) * 100) / 100;
@@ -404,6 +415,29 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
 
     const endLabelDate = new Date(bounds.startDate.getFullYear(), bounds.startDate.getMonth(), bounds.startDate.getDate() + Math.max(startIdx, endIdx - 1));
     projectedSavingsLabels.push(`${endLabelDate.getDate()} ${MONTH_GEN_SHORT[endLabelDate.getMonth()]}`);
+  }
+
+  // Last 5 periods ending at periodKey for multi-month Expenses vs Income comparison
+  const periodHistory = [];
+  for (let offset = -4; offset <= 0; offset++) {
+    const pk = shiftMonthKey(periodKey, offset);
+    const pb = getPeriodBounds(pk, payday);
+    const [, pm] = pk.split('-').map(Number);
+    let pExp = 0;
+    let pInc = 0;
+    for (const tx of state.transactions) {
+      if (!tx.date || tx.date < pb.startISO || tx.date > pb.endISO) continue;
+      const a = Number(tx.amount) || 0;
+      if (tx.type === 'expense') pExp += a;
+      else if (tx.type === 'income') pInc += a;
+    }
+    periodHistory.push({
+      key: pk,
+      label: MONTH_NAMES[pm - 1].toUpperCase(),
+      shortLabel: MONTH_NAMES[pm - 1],
+      expense: Math.round(pExp * 100) / 100,
+      income: Math.round(pInc * 100) / 100
+    });
   }
 
   // Unified piggy bank: allocated goal balances + unallocated stashSaved
@@ -458,10 +492,13 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     totalCategoryLimits,
     categoryStats,
     spentByDay,
+    incomeByDay,
     splineBuckets: buckets,
+    incomeBuckets,
     projectedSavingsBuckets,
     splineLabels: bucketLabels,
-    projectedSavingsLabels
+    projectedSavingsLabels,
+    periodHistory
   };
 }
 

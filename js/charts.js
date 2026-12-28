@@ -13,6 +13,30 @@ function formatCompactAxis(val) {
   return formatNumber(Math.round(num));
 }
 
+function formatCurveValue(val, sign) {
+  const num = Math.round(Number(val) || 0);
+  if (num === 0) return '0';
+  return `${sign} ${formatNumber(num)}`;
+}
+
+function getContrastInk(hexColor) {
+  const hex = sanitizeColor(hexColor, '#71717A').slice(1);
+  let r = 113;
+  let g = 113;
+  let b = 122;
+  if (hex.length === 3) {
+    r = parseInt(hex[0] + hex[0], 16);
+    g = parseInt(hex[1] + hex[1], 16);
+    b = parseInt(hex[2] + hex[2], 16);
+  } else if (hex.length >= 6) {
+    r = parseInt(hex.slice(0, 2), 16);
+    g = parseInt(hex.slice(2, 4), 16);
+    b = parseInt(hex.slice(4, 6), 16);
+  }
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return lum > 148 ? '#0A0A0C' : '#FFFFFF';
+}
+
 /**
  * Fritsch-Carlson monotone cubic Hermite spline — silky smooth curves with zero overshoot.
  */
@@ -74,17 +98,12 @@ function buildMonotonePath(pts) {
 }
 
 /**
- * Interactive segmented donut ring with exact round-cap gap geometry.
+ * Interactive solid filled pie chart with inline % labels and tactile radial wedge pop-out.
  */
 export function renderSegmentedRing(categoryStats, totalExpense) {
   const sorted = categoryStats
     .filter((c) => c.spent > 0)
     .sort((a, b) => b.spent - a.spent);
-
-  const size = 156;
-  const stroke = 10;
-  const r = (size - stroke - 8) / 2;
-  const circ = 2 * Math.PI * r;
 
   if (sorted.length === 0 || totalExpense <= 0) {
     return `
@@ -92,14 +111,14 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
     `;
   }
 
-  const top = sorted.slice(0, 4).map((item) => ({
+  const top = sorted.slice(0, 5).map((item) => ({
     ...item,
     color: sanitizeColor(item.color)
   }));
-  const restSpent = sorted.slice(4).reduce((s, c) => s + c.spent, 0);
+  const restSpent = sorted.slice(5).reduce((s, c) => s + c.spent, 0);
   const items = [...top];
   if (restSpent > 0) {
-    // Avoid duplicating "Прочее" when the 'other' category is already in top 4
+    // Avoid duplicating "Прочее" when the 'other' category is already in top items
     const hasOtherInTop = items.some((i) => i.id === 'other' || i.name === 'Прочее');
     items.push({
       id: '_rest',
@@ -109,98 +128,309 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
     });
   }
 
-  // Exact visual gap between round-capped arcs (round caps add `stroke` total length)
-  const visualGap = items.length > 1 ? 5 : 0;
-  let offset = 0;
+  const size = 180;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 72;
+  const popDist = 7.5;
 
-  const arcs = items.map((item, idx) => {
+  let startAngle = -Math.PI / 2; // 12 o'clock, clockwise
+
+  const slicesHtml = items.map((item, idx) => {
     const share = item.spent / totalExpense;
-    const slot = share * circ;
-    let dash;
-    let dashOffset;
-    let arcStroke = stroke;
+    const sweep = share * Math.PI * 2;
+    const endAngle = startAngle + sweep;
+    const midAngle = startAngle + sweep / 2;
+    const pct = Math.round(share * 100);
+    const moneyStr = formatMoney(item.spent);
+    const inkColor = getContrastInk(item.color);
 
-    if (items.length === 1) {
-      dash = circ;
-      dashOffset = 0;
-    } else if (slot > stroke + visualGap + 1) {
-      dash = slot - stroke - visualGap;
-      dashOffset = -(offset + (slot - dash) / 2);
+    const popX = items.length > 1 ? Math.cos(midAngle) * popDist : 0;
+    const popY = items.length > 1 ? Math.sin(midAngle) * popDist : 0;
+
+    let shapeHtml;
+    if (items.length === 1 || share >= 0.999) {
+      shapeHtml = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${item.color}" />`;
     } else {
-      // Very small slice: draw a neat proportional dot centered inside its slot without overlapping neighbors
-      arcStroke = Math.max(5, Math.min(stroke, slot - 2));
-      dash = 0.5;
-      dashOffset = -(offset + slot / 2);
+      const x1 = cx + Math.cos(startAngle) * r;
+      const y1 = cy + Math.sin(startAngle) * r;
+      const x2 = cx + Math.cos(endAngle) * r;
+      const y2 = cy + Math.sin(endAngle) * r;
+      const largeArc = sweep > Math.PI ? 1 : 0;
+      const d = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+      shapeHtml = `<path d="${d}" fill="${item.color}" stroke="var(--bg-surface)" stroke-width="1.6" stroke-linejoin="round" />`;
     }
 
-    const pct = Math.round(share * 100);
-    const arc = `
-      <circle
-        class="ring-arc ${idx === 0 ? 'is-active' : ''}"
+    let labelHtml = '';
+    if (pct >= 5) {
+      const labelR = items.length === 1
+        ? 0
+        : share >= 0.30
+          ? r * 0.56
+          : share >= 0.12
+            ? r * 0.64
+            : r * 0.72;
+      const lx = cx + Math.cos(midAngle) * labelR;
+      const ly = cy + Math.sin(midAngle) * labelR;
+      const fontSize = share >= 0.16 ? 12.5 : share >= 0.08 ? 11 : 9.8;
+      labelHtml = `
+        <text
+          x="${lx.toFixed(1)}"
+          y="${ly.toFixed(1)}"
+          text-anchor="middle"
+          dominant-baseline="central"
+          class="pie-slice-label num"
+          fill="${inkColor}"
+          font-size="${fontSize}"
+        >${pct}%</text>
+      `;
+    }
+
+    startAngle = endAngle;
+
+    return `
+      <g
+        class="pie-slice ${idx === 0 ? 'is-active' : ''}"
+        style="--pop-x:${popX.toFixed(1)}px; --pop-y:${popY.toFixed(1)}px;"
         data-ring-idx="${idx}"
         data-ring-pct="${pct}%"
         data-ring-name="${esc(item.name)}"
-        data-ring-amount="${esc(formatMoney(item.spent))}"
-        cx="${size / 2}"
-        cy="${size / 2}"
-        r="${r}"
-        fill="none"
-        stroke="${item.color}"
-        stroke-width="${arcStroke}"
-        stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}"
-        stroke-dashoffset="${dashOffset.toFixed(2)}"
-        stroke-linecap="round"
-      />
+        data-ring-amount="${esc(moneyStr)}"
+        data-ring-color="${item.color}"
+        role="button"
+        tabindex="0"
+        aria-label="${esc(item.name)}: ${pct}%, ${esc(moneyStr)}"
+      >
+        ${shapeHtml}
+        ${labelHtml}
+      </g>
     `;
-    offset += slot;
-    return arc;
   }).join('');
 
   const topPct = Math.round((items[0].spent / totalExpense) * 100);
+  const topMoney = formatMoney(items[0].spent);
 
   return `
-    <div class="ring-layout" data-ring-chart="1">
-      <div class="ring-box">
-        <svg class="ring-svg" viewBox="0 0 ${size} ${size}" aria-hidden="true">
-          <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--chart-track)" stroke-width="${stroke}" />
-          ${arcs}
-        </svg>
-        <div class="ring-center">
-          <span class="ring-pct num" data-ring-readout="pct">${topPct}%</span>
-          <span class="ring-sub" data-ring-readout="name">${esc(items[0].name)}</span>
-          <span class="ring-amt num" data-ring-readout="amount">${formatMoney(items[0].spent)}</span>
+    <div class="pie-card-wrap" data-ring-chart="1">
+      <div class="pie-active-bar">
+        <div class="pie-active-left">
+          <span class="pie-active-dot" data-ring-readout="color" style="background:${items[0].color}"></span>
+          <span class="pie-active-name" data-ring-readout="name">${esc(items[0].name)}</span>
+        </div>
+        <div class="pie-active-right num">
+          <span class="pie-active-amt" data-ring-readout="amount">${topMoney}</span>
+          <span class="pie-active-pct" data-ring-readout="pct">${topPct}%</span>
         </div>
       </div>
 
-      <div class="bar-legend">
-        ${items.map((item, idx) => {
-          const pct = Math.round((item.spent / totalExpense) * 100);
-          const moneyStr = formatMoney(item.spent);
-          return `
-            <button
-              type="button"
-              class="bar-legend-item ${idx === 0 ? 'is-active' : ''}"
-              data-ring-idx="${idx}"
-              data-ring-pct="${pct}%"
-              data-ring-name="${esc(item.name)}"
-              data-ring-amount="${esc(moneyStr)}"
-              aria-label="${esc(item.name)}: ${pct}%, ${esc(moneyStr)}"
-            >
-              <div class="bar-legend-left">
-                <span class="legend-swatch" style="background:${item.color}"></span>
-                <span class="legend-name">${esc(item.name)}</span>
-              </div>
-              <span class="legend-pct num">${pct}%</span>
-            </button>
-          `;
-        }).join('')}
+      <div class="ring-layout">
+        <div class="pie-box">
+          <svg class="pie-svg" viewBox="0 0 ${size} ${size}">
+            ${slicesHtml}
+          </svg>
+        </div>
+
+        <div class="bar-legend">
+          ${items.map((item, idx) => {
+            const pct = Math.round((item.spent / totalExpense) * 100);
+            const moneyStr = formatMoney(item.spent);
+            return `
+              <button
+                type="button"
+                class="bar-legend-item ${idx === 0 ? 'is-active' : ''}"
+                data-ring-idx="${idx}"
+                data-ring-pct="${pct}%"
+                data-ring-name="${esc(item.name)}"
+                data-ring-amount="${esc(moneyStr)}"
+                data-ring-color="${item.color}"
+                aria-label="${esc(item.name)}: ${pct}%, ${esc(moneyStr)}"
+              >
+                <div class="bar-legend-left">
+                  <span class="legend-swatch" style="background:${item.color}"></span>
+                  <span class="legend-name">${esc(item.name)}</span>
+                </div>
+                <span class="legend-pct num">${pct}%</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
       </div>
     </div>
   `;
 }
 
 /**
- * Fintech capsule bar chart for discrete period spending intervals.
+ * Dual-curve Expenses (−) vs Income (+) monotone spline chart with direct point labels,
+ * vertical active indicator line, and interactive point selection.
+ */
+export function renderCashflowCurves({ expenses = [], incomes = [], labels = [], fullLabels = [], defaultIdx = null }) {
+  const n = Math.max(expenses.length, incomes.length, labels.length);
+  const expVals = Array.from({ length: n }, (_, i) => Math.max(0, Number(expenses[i]) || 0));
+  const incVals = Array.from({ length: n }, (_, i) => Math.max(0, Number(incomes[i]) || 0));
+  const safeLabels = Array.from({ length: n }, (_, i) => String(labels[i] ?? ''));
+  const safeFull = Array.from({ length: n }, (_, i) => String(fullLabels[i] ?? safeLabels[i]));
+
+  const maxAll = Math.max(...expVals, ...incVals);
+  if (n < 2 || maxAll <= 0) {
+    return `
+      <div class="empty-state">Добавьте расходы или доходы, чтобы увидеть динамику.</div>
+    `;
+  }
+
+  // Pick sensible default active index: explicit defaultIdx, else last non-zero column
+  let activeIdx = Number.isInteger(defaultIdx) && defaultIdx >= 0 && defaultIdx < n ? defaultIdx : n - 1;
+  if (defaultIdx === null) {
+    for (let i = n - 1; i >= 0; i--) {
+      if (expVals[i] > 0 || incVals[i] > 0) {
+        activeIdx = i;
+        break;
+      }
+    }
+  }
+
+  const colStep = 74;
+  const padX = 42;
+  const width = Math.max(320, padX * 2 + (n - 1) * colStep);
+  const height = 166;
+  const padTop = 30;
+  const padBottom = 30;
+  const plotH = height - padTop - padBottom;
+  const yBase = padTop + plotH;
+
+  const toPt = (v, i) => ({
+    x: padX + (i / (n - 1)) * (width - padX * 2),
+    y: padTop + plotH - (v / maxAll) * plotH,
+    v
+  });
+
+  const expPts = expVals.map(toPt);
+  const incPts = incVals.map(toPt);
+
+  const expPath = buildMonotonePath(expPts);
+  const incPath = buildMonotonePath(incPts);
+  const expArea = `${expPath} L ${expPts[n - 1].x.toFixed(1)} ${yBase.toFixed(1)} L ${expPts[0].x.toFixed(1)} ${yBase.toFixed(1)} Z`;
+  const incArea = `${incPath} L ${incPts[n - 1].x.toFixed(1)} ${yBase.toFixed(1)} L ${incPts[0].x.toFixed(1)} ${yBase.toFixed(1)} Z`;
+
+  const uidNum = ++chartUidCounter;
+  const expGradId = `cf-exp-grad-${uidNum}`;
+  const incGradId = `cf-inc-grad-${uidNum}`;
+
+  const columnsHtml = Array.from({ length: n }, (_, idx) => {
+    const ep = expPts[idx];
+    const ip = incPts[idx];
+    const isActive = idx === activeIdx;
+    const hitW = (width - padX * 2) / Math.max(1, n - 1);
+    const hitX = Math.max(0, ep.x - hitW / 2);
+
+    // Smart label vertical placement so −expense and +income labels never collide
+    const expIsHigher = ep.y <= ip.y;
+    let expLabelY = expIsHigher ? ep.y - 12 : ep.y + 17;
+    let incLabelY = expIsHigher ? ip.y + 17 : ip.y - 12;
+
+    if (Math.abs(expLabelY - incLabelY) < 16) {
+      if (expIsHigher) {
+        expLabelY = Math.min(expLabelY, ep.y - 13);
+        incLabelY = Math.max(incLabelY, ip.y + 18);
+      } else {
+        incLabelY = Math.min(incLabelY, ip.y - 13);
+        expLabelY = Math.max(expLabelY, ep.y + 18);
+      }
+    }
+
+    // Clamp cleanly inside SVG vertical bounds
+    expLabelY = Math.max(13, Math.min(height - 8, expLabelY));
+    incLabelY = Math.max(13, Math.min(height - 8, incLabelY));
+
+    const showExpLabel = ep.v > 0 || isActive;
+    const showIncLabel = ip.v > 0 || isActive;
+
+    return `
+      <g
+        class="cf-col ${isActive ? 'is-active' : ''}"
+        data-cf-idx="${idx}"
+        data-cf-label="${esc(safeFull[idx])}"
+        data-cf-expense="−${esc(formatMoney(ep.v))}"
+        data-cf-income="+${esc(formatMoney(ip.v))}"
+        role="button"
+        tabindex="0"
+        aria-label="${esc(safeFull[idx])}: расходы ${esc(formatMoney(ep.v))}, доходы ${esc(formatMoney(ip.v))}"
+      >
+        <rect x="${hitX.toFixed(1)}" y="0" width="${hitW.toFixed(1)}" height="${height}" fill="transparent" />
+        <line class="cf-guide" x1="${ep.x.toFixed(1)}" y1="6" x2="${ep.x.toFixed(1)}" y2="${height - 4}" />
+
+        <circle class="cf-halo cf-halo-inc" cx="${ip.x.toFixed(1)}" cy="${ip.y.toFixed(1)}" r="9.5" />
+        <circle class="cf-dot cf-dot-inc" cx="${ip.x.toFixed(1)}" cy="${ip.y.toFixed(1)}" r="3.4" />
+
+        <circle class="cf-halo cf-halo-exp" cx="${ep.x.toFixed(1)}" cy="${ep.y.toFixed(1)}" r="9.5" />
+        <circle class="cf-dot cf-dot-exp" cx="${ep.x.toFixed(1)}" cy="${ep.y.toFixed(1)}" r="3.4" />
+
+        ${showIncLabel ? `
+          <text x="${ip.x.toFixed(1)}" y="${incLabelY.toFixed(1)}" text-anchor="middle" class="cf-val cf-val-inc num">${esc(formatCurveValue(ip.v, '+'))}</text>
+        ` : ''}
+        ${showExpLabel ? `
+          <text x="${ep.x.toFixed(1)}" y="${expLabelY.toFixed(1)}" text-anchor="middle" class="cf-val cf-val-exp num">${esc(formatCurveValue(ep.v, '−'))}</text>
+        ` : ''}
+      </g>
+    `;
+  }).join('');
+
+  const axisHtml = safeLabels.map((lbl, idx) => {
+    const xPct = ((expPts[idx].x / width) * 100).toFixed(2);
+    return `
+      <button
+        type="button"
+        class="cf-axis-btn ${idx === activeIdx ? 'is-active' : ''}"
+        style="left:${xPct}%;"
+        data-cf-idx="${idx}"
+        data-cf-label="${esc(safeFull[idx])}"
+        data-cf-expense="−${esc(formatMoney(expVals[idx]))}"
+        data-cf-income="+${esc(formatMoney(incVals[idx]))}"
+      >${esc(lbl)}</button>
+    `;
+  }).join('');
+
+  return `
+    <div class="cf-chart" data-cf-chart="1">
+      <div class="cf-readout">
+        <span class="cf-readout-period" data-cf-readout="label">${esc(safeFull[activeIdx])}</span>
+        <div class="cf-readout-nums num">
+          <span class="cf-readout-exp" data-cf-readout="expense">−${formatMoney(expVals[activeIdx])}</span>
+          <span class="cf-readout-sep">·</span>
+          <span class="cf-readout-inc" data-cf-readout="income">+${formatMoney(incVals[activeIdx])}</span>
+        </div>
+      </div>
+
+      <div class="cf-scroll" data-cf-scroll="1">
+        <div class="cf-canvas" style="min-width:${width}px;">
+          <svg class="chart-svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+            <defs>
+              <linearGradient id="${expGradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--chart-expense)" stop-opacity="0.14" />
+                <stop offset="100%" stop-color="var(--chart-expense)" stop-opacity="0" />
+              </linearGradient>
+              <linearGradient id="${incGradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--chart-flow-income)" stop-opacity="0.13" />
+                <stop offset="100%" stop-color="var(--chart-flow-income)" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <line x1="8" y1="${yBase}" x2="${width - 8}" y2="${yBase}" stroke="var(--chart-grid)" />
+            <path d="${incArea}" fill="url(#${incGradId})" />
+            <path d="${expArea}" fill="url(#${expGradId})" />
+            <path d="${incPath}" fill="none" stroke="var(--chart-flow-income)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="${expPath}" fill="none" stroke="var(--chart-expense)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+            ${columnsHtml}
+          </svg>
+          <div class="cf-axis-row" style="width:${width}px;">
+            ${axisHtml}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Fintech capsule bar chart (kept exported for compatibility).
  */
 export function renderSpendingBars(values, labels, accentVar = 'var(--chart-spend)') {
   const safeVals = values.length >= 2
@@ -223,12 +453,6 @@ export function renderSpendingBars(values, labels, accentVar = 'var(--chart-spen
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const nonZeroVals = safeVals.filter((v) => v > 0);
-  const avgVal = nonZeroVals.length > 0
-    ? nonZeroVals.reduce((s, v) => s + v, 0) / safeVals.length
-    : 0;
-
-  // Highlight the peak interval by default
   let peakIdx = 0;
   for (let i = 1; i < safeVals.length; i++) {
     if (safeVals[i] >= safeVals[peakIdx]) peakIdx = i;
@@ -237,70 +461,25 @@ export function renderSpendingBars(values, labels, accentVar = 'var(--chart-spen
   const count = safeVals.length;
   const slotW = plotW / count;
   const barW = Math.min(28, Math.max(14, slotW * 0.46));
-
-  const yMax = padTop;
-  const yMid = padTop + plotH / 2;
   const yZero = padTop + plotH;
-  const yAvg = yZero - (avgVal / maxVal) * plotH;
-
-  const gridHtml = `
-    <line x1="${padLeft}" y1="${yMax}" x2="${width - padRight}" y2="${yMax}" stroke="var(--chart-grid)" stroke-dasharray="3 4" />
-    <line x1="${padLeft}" y1="${yMid}" x2="${width - padRight}" y2="${yMid}" stroke="var(--chart-grid)" stroke-dasharray="3 4" />
-    <line x1="${padLeft}" y1="${yZero}" x2="${width - padRight}" y2="${yZero}" stroke="var(--chart-grid)" />
-    <text x="${width - 2}" y="${yMax + 3}" text-anchor="end" class="chart-y-label">${esc(formatCompactAxis(maxVal))}</text>
-    <text x="${width - 2}" y="${yMid + 3}" text-anchor="end" class="chart-y-label">${esc(formatCompactAxis(maxVal / 2))}</text>
-    <text x="${width - 2}" y="${yZero + 3}" text-anchor="end" class="chart-y-label">0</text>
-  `;
-
-  const avgLineHtml = avgVal > 0 && avgVal < maxVal * 0.92
-    ? `<line x1="${padLeft}" y1="${yAvg.toFixed(1)}" x2="${width - padRight}" y2="${yAvg.toFixed(1)}" stroke="${accentVar}" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="4 4" />`
-    : '';
 
   const barsHtml = safeVals.map((val, idx) => {
     const cx = padLeft + slotW * (idx + 0.5);
     const x = cx - barW / 2;
-    const ratio = val / maxVal;
-    const h = val > 0 ? Math.max(8, ratio * plotH) : 0;
+    const h = val > 0 ? Math.max(8, (val / maxVal) * plotH) : 0;
     const y = yZero - h;
-    const isActive = idx === peakIdx;
     const lbl = labels[idx] || '';
-
     return `
       <g
-        class="bar-col ${isActive ? 'is-active' : ''}"
+        class="bar-col ${idx === peakIdx ? 'is-active' : ''}"
         data-chart-idx="${idx}"
         data-chart-label="с ${esc(lbl)}"
         data-chart-value="${esc(formatMoney(val))}"
         tabindex="0"
         role="button"
-        aria-label="${esc(lbl)}: ${esc(formatMoney(val))}"
       >
-        <rect
-          x="${(cx - slotW / 2).toFixed(1)}"
-          y="${padTop - 8}"
-          width="${slotW.toFixed(1)}"
-          height="${plotH + 14}"
-          fill="transparent"
-        />
-        <rect
-          x="${x.toFixed(1)}"
-          y="${padTop}"
-          width="${barW.toFixed(1)}"
-          height="${plotH}"
-          rx="${(barW / 2).toFixed(1)}"
-          fill="var(--chart-track)"
-        />
-        ${h > 0 ? `
-          <rect
-            class="bar-fill"
-            x="${x.toFixed(1)}"
-            y="${y.toFixed(1)}"
-            width="${barW.toFixed(1)}"
-            height="${h.toFixed(1)}"
-            rx="${Math.min(barW / 2, h / 2).toFixed(1)}"
-            fill="${accentVar}"
-          />
-        ` : ''}
+        <rect x="${x.toFixed(1)}" y="${padTop}" width="${barW.toFixed(1)}" height="${plotH}" rx="${(barW / 2).toFixed(1)}" fill="var(--chart-track)" />
+        ${h > 0 ? `<rect class="bar-fill" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(barW / 2, h / 2).toFixed(1)}" fill="${accentVar}" />` : ''}
       </g>
     `;
   }).join('');
@@ -312,8 +491,6 @@ export function renderSpendingBars(values, labels, accentVar = 'var(--chart-spen
         <span class="chart-readout-val num" data-chart-readout="value">${formatMoney(safeVals[peakIdx])}</span>
       </div>
       <svg class="chart-svg" width="100%" viewBox="0 0 ${width} ${height}">
-        ${gridHtml}
-        ${avgLineHtml}
         ${barsHtml}
       </svg>
       <div class="spline-axis spline-axis-bars">

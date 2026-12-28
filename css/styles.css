@@ -29,8 +29,10 @@
   /* Chart Palette */
   --chart-track: rgba(255, 255, 255, 0.065);
   --chart-grid: rgba(255, 255, 255, 0.065);
+  --chart-guide: rgba(255, 255, 255, 0.14);
   --chart-income: #D4FF52;
-  --chart-expense: #FF7B7B;
+  --chart-flow-income: #4ADE80;
+  --chart-expense: #FF6B7A;
   --chart-saving: #FFA94D;
   --chart-spend: #D4FF52;
   --chart-spend-soft: rgba(212, 255, 82, 0.14);
@@ -70,7 +72,9 @@
 
   --chart-track: rgba(0, 0, 0, 0.055);
   --chart-grid: rgba(0, 0, 0, 0.07);
+  --chart-guide: rgba(0, 0, 0, 0.12);
   --chart-income: #10B981;
+  --chart-flow-income: #10B981;
   --chart-expense: #EF4444;
   --chart-saving: #F59E0B;
   --chart-spend: #10B981;
@@ -709,64 +713,119 @@ button, input, select {
   gap: 16px;
 }
 
-.ring-box {
-  position: relative;
-  width: 138px;
-  height: 138px;
-  flex-shrink: 0;
-}
-
-.ring-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-
-.ring-arc {
-  cursor: pointer;
-  opacity: 0.72;
-  transition: opacity 0.22s ease, stroke-width 0.22s ease;
-}
-
-.ring-arc.is-active {
-  opacity: 1;
-}
-
-.ring-center {
-  position: absolute;
-  inset: 0;
+/* Solid Filled Pie Chart with Radial Pop-out */
+.pie-card-wrap {
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+.pie-active-bar {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  text-align: center;
-  pointer-events: none;
-  padding: 0 16px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
 }
 
-.ring-pct {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 1.05;
+.pie-active-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.ring-sub {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  margin-top: 3px;
-  max-width: 92px;
+.pie-active-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.pie-active-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ring-amt {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  margin-top: 2px;
+.pie-active-right {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pie-active-amt {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.pie-active-pct {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ring-layout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pie-box {
+  position: relative;
+  width: 158px;
+  height: 158px;
+  flex-shrink: 0;
+}
+
+.pie-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pie-slice {
+  cursor: pointer;
+  outline: none;
+  opacity: 0.34;
+  filter: saturate(0.65);
+  transform: translate(0px, 0px);
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    filter 0.22s ease;
+}
+
+.pie-slice:hover {
+  opacity: 0.72;
+  filter: saturate(0.9);
+}
+
+.pie-slice.is-active {
+  opacity: 1;
+  filter: saturate(1.06) drop-shadow(0 5px 12px rgba(0, 0, 0, 0.38));
+  transform: translate(var(--pop-x, 0px), var(--pop-y, 0px));
+}
+
+[data-theme="light"] .pie-slice.is-active {
+  filter: saturate(1.05) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.18));
+}
+
+.pie-slice-label {
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+  letter-spacing: -0.02em;
 }
 
 .bar-legend {
@@ -779,7 +838,7 @@ button, input, select {
 
 .bar-legend-item {
   width: 100%;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
   display: flex;
   align-items: center;
@@ -789,12 +848,16 @@ button, input, select {
   border-radius: 10px;
   cursor: pointer;
   text-align: left;
-  transition: background 0.16s ease, opacity 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
 }
 
-.bar-legend-item:hover,
+.bar-legend-item:hover {
+  background: var(--bg-surface-2);
+}
+
 .bar-legend-item.is-active {
   background: var(--bg-surface-2);
+  border-color: var(--border-strong);
 }
 
 .bar-legend-left {
@@ -805,10 +868,15 @@ button, input, select {
 }
 
 .legend-swatch {
-  width: 3.5px;
-  height: 14px;
+  width: 4px;
+  height: 15px;
   border-radius: 99px;
   flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+
+.bar-legend-item.is-active .legend-swatch {
+  transform: scaleY(1.12);
 }
 
 .legend-name {
@@ -822,27 +890,220 @@ button, input, select {
 
 .bar-legend-item.is-active .legend-name {
   color: var(--text-primary);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .legend-pct {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   flex-shrink: 0;
+}
+
+.bar-legend-item.is-active .legend-pct {
+  color: var(--text-primary);
 }
 
 @media (max-width: 365px) {
   .ring-layout {
-    gap: 10px;
+    gap: 8px;
   }
-  .ring-box {
-    width: 122px;
-    height: 122px;
+  .pie-box {
+    width: 138px;
+    height: 138px;
   }
-  .ring-pct {
-    font-size: 21px;
-  }
+}
+
+/* Mini Scope Toggle (Период / Месяцы) */
+.mini-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+}
+
+.mini-toggle-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mini-toggle-btn.active {
+  background: var(--text-primary);
+  color: var(--bg-app);
+  font-weight: 600;
+}
+
+/* Dual-Line Cashflow Curves (Expenses vs Income) */
+.cf-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border);
+}
+
+.cf-readout-period {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.cf-readout-nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cf-readout-exp {
+  color: var(--chart-expense);
+}
+
+.cf-readout-inc {
+  color: var(--chart-flow-income);
+}
+
+.cf-readout-sep {
+  color: var(--text-muted);
+}
+
+.cf-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.cf-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.cf-canvas {
+  display: flex;
+  flex-direction: column;
+}
+
+.cf-col {
+  cursor: pointer;
+  outline: none;
+}
+
+.cf-guide {
+  stroke: var(--chart-guide);
+  stroke-width: 1.2;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.cf-col.is-active .cf-guide {
+  opacity: 1;
+}
+
+.cf-halo {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.cf-halo-exp {
+  fill: var(--chart-expense);
+}
+
+.cf-halo-inc {
+  fill: var(--chart-flow-income);
+}
+
+.cf-col.is-active .cf-halo {
+  opacity: 0.22;
+}
+
+.cf-dot {
+  transition: r 0.18s ease, opacity 0.18s ease;
+  opacity: 0.82;
+}
+
+.cf-dot-exp {
+  fill: var(--chart-expense);
+}
+
+.cf-dot-inc {
+  fill: var(--chart-flow-income);
+}
+
+.cf-col.is-active .cf-dot {
+  r: 5.2;
+  opacity: 1;
+}
+
+.cf-val {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  opacity: 0.72;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.18s ease, font-size 0.18s ease;
+}
+
+.cf-val-exp {
+  fill: var(--chart-expense);
+}
+
+.cf-val-inc {
+  fill: var(--chart-flow-income);
+}
+
+.cf-col.is-active .cf-val {
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 1;
+}
+
+.cf-axis-row {
+  position: relative;
+  height: 24px;
+  margin-top: 2px;
+}
+
+.cf-axis-btn {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.cf-axis-btn.is-active {
+  color: var(--chart-flow-income);
 }
 
 /* Stacked Ratio Bar */

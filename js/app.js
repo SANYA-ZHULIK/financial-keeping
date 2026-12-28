@@ -14,6 +14,7 @@ import {
 } from './finance.js';
 import { initNoZoomGuards, initSwipeRefresh } from './ui/gestures.js';
 import { closeSheet, initSheetController, showToast } from './ui/sheet.js';
+import { dismissAppSplash } from './ui/splash.js';
 import { renderOverviewTab } from './views/overview.js';
 import { renderPlanTab } from './views/plan.js';
 import { renderAnalyticsTab } from './views/analytics.js';
@@ -90,7 +91,7 @@ function scheduleCloudPush() {
   }, 900);
 }
 
-async function runSync({ silent = true, forceToast = false } = {}) {
+async function runSync({ silent = true, forceToast = false, suppressToast = false } = {}) {
   if (isSyncRunning || !isSyncConfigured()) return;
   isSyncRunning = true;
   lastAutoSyncMs = Date.now();
@@ -103,14 +104,16 @@ async function runSync({ silent = true, forceToast = false } = {}) {
         saveState(state);
         render(false);
       }
-      if (res.importedCount > 0) {
-        showToast(`Беларусбанк: +${pluralizeOps(res.importedCount)}`);
-      } else if (forceToast) {
-        showToast('Синхронизировано');
+      if (!suppressToast) {
+        if (res.importedCount > 0) {
+          showToast(`Беларусбанк: +${pluralizeOps(res.importedCount)}`);
+        } else if (forceToast) {
+          showToast('Синхронизировано');
+        }
       }
     }
   } catch (err) {
-    if (!silent) showToast(err.message || 'Ошибка синхронизации');
+    if (!silent && !suppressToast) showToast(err.message || 'Ошибка синхронизации');
   } finally {
     isSyncRunning = false;
   }
@@ -436,16 +439,15 @@ async function refreshApp() {
     }
   }
 
-  // 2) Pull fresh Supabase bank SMS / cloud state if configured
+  // 2) Pull fresh Supabase bank SMS / cloud state silently (no toast on refresh)
   if (isSyncConfigured()) {
-    await runSync({ silent: false, forceToast: true });
+    await runSync({ silent: true, forceToast: false, suppressToast: true });
     render(false);
     return;
   }
 
-  // 3) Re-render fresh metrics (e.g. date/day rollover)
+  // 3) Re-render fresh metrics silently (no toast notification)
   render(true);
-  showToast('Обновлено');
 }
 
 initNoZoomGuards();
@@ -458,6 +460,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 render(false);
+dismissAppSplash();
 if (isSyncConfigured()) {
   runSync({ silent: true });
 }

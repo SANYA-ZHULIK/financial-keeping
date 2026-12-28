@@ -1,8 +1,5 @@
 import { isSheetCurrentlyOpen } from './sheet.js';
 
-const SVG_ARROW = `<svg class="ptr-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>`;
-const SVG_SPINNER = `<svg class="ptr-spinner" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
-
 /**
  * Prevents double-tap and pinch zoom across the entire PWA content on iOS/Android
  * without interfering with rapid single/double clicks on buttons or controls.
@@ -22,83 +19,96 @@ export function initNoZoomGuards() {
 }
 
 /**
- * Native-feel swipe-to-refresh supporting:
- * - Pulling UP at the bottom of the screen (overscroll upward — "свайп вверх")
- * - Pulling DOWN at the top of the screen (classic iOS pull-to-refresh)
+ * Native iOS / Google style top pull-to-refresh:
+ * pulling content downward from the top reveals a 12-spoke activity spinner
+ * above the header, smoothly shifts content down, refreshes silently without toasts,
+ * and springs cleanly back into place.
  */
 export function initSwipeRefresh({ onRefresh }) {
-  const indicator = document.createElement('div');
-  indicator.className = 'ptr-pill';
-  indicator.setAttribute('aria-live', 'polite');
-  indicator.innerHTML = `<span class="ptr-glyph">${SVG_ARROW}</span><span class="ptr-text">Обновить</span>`;
-  document.body.appendChild(indicator);
+  const stage = document.getElementById('ptr-stage');
+  const spinner = document.getElementById('ptr-ios');
+  const header = document.querySelector('.app-header');
+  const main = document.getElementById('app-main');
+  if (!stage || !spinner || !header || !main) return;
 
-  const glyphEl = indicator.querySelector('.ptr-glyph');
-  const textEl = indicator.querySelector('.ptr-text');
-
+  const spokes = Array.from(spinner.querySelectorAll('span'));
   const THRESHOLD = 62;
-  const MAX_PULL = 104;
+  const HOLD_HEIGHT = 54;
+  const MAX_PULL = 112;
+  const SETTLE_MS = 280;
 
   let tracking = false;
-  let mode = null; // 'top' | 'bottom'
+  let pulling = false;
   let startX = 0;
   let startY = 0;
   let pullDist = 0;
   let isRefreshing = false;
+  let clearTimer = null;
 
   function isAtTop() {
     return (window.scrollY || document.documentElement.scrollTop || 0) <= 1;
   }
 
-  function isAtBottom() {
-    const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
-    const viewportH = window.innerHeight || document.documentElement.clientHeight || 0;
-    const docH = document.documentElement.scrollHeight || document.body.scrollHeight || 0;
-    return scrollY + viewportH >= docH - 2;
-  }
+  function setShift(px, animate = false) {
+    clearTimeout(clearTimer);
+    header.classList.toggle('ptr-settling', animate);
+    main.classList.toggle('ptr-settling', animate);
+    stage.classList.toggle('ptr-settling', animate);
 
-  function resetIndicator() {
-    indicator.classList.remove('is-visible', 'is-ready', 'is-loading', 'is-top', 'is-bottom');
-    indicator.style.transform = '';
-    indicator.style.opacity = '';
-    glyphEl.innerHTML = SVG_ARROW;
-    pullDist = 0;
-  }
-
-  function updateVisual(dist, activeMode) {
-    const progress = Math.min(1, dist / THRESHOLD);
-    const ready = dist >= THRESHOLD;
-
-    indicator.classList.add('is-visible');
-    indicator.classList.toggle('is-top', activeMode === 'top');
-    indicator.classList.toggle('is-bottom', activeMode === 'bottom');
-    indicator.classList.toggle('is-ready', ready);
-    indicator.classList.remove('is-loading');
-
-    const shift = Math.round(dist * 0.55);
-    indicator.style.transform = activeMode === 'top'
-      ? `translateX(-50%) translateY(${shift}px)`
-      : `translateX(-50%) translateY(${-shift}px)`;
-    indicator.style.opacity = String(Math.min(1, 0.25 + progress * 0.85));
-
-    if (ready) {
-      textEl.textContent = 'Отпустите для обновления';
-    } else {
-      textEl.textContent = activeMode === 'bottom'
-        ? 'Свайп вверх — обновить'
-        : 'Потяните — обновить';
+    if (px <= 0) {
+      header.style.transform = animate ? 'translate3d(0, 0, 0)' : '';
+      main.style.transform = animate ? 'translate3d(0, 0, 0)' : '';
+      stage.style.opacity = '0';
+      stage.style.transform = 'translate3d(0, -6px, 0)';
+      if (animate) {
+        clearTimer = window.setTimeout(() => {
+          header.classList.remove('ptr-settling');
+          main.classList.remove('ptr-settling');
+          stage.classList.remove('ptr-settling');
+          header.style.transform = '';
+          main.style.transform = '';
+        }, SETTLE_MS);
+      }
+      return;
     }
+
+    header.style.transform = `translate3d(0, ${px}px, 0)`;
+    main.style.transform = `translate3d(0, ${px}px, 0)`;
+    const spinnerY = Math.max(0, px * 0.5 - 12);
+    stage.style.transform = `translate3d(0, ${spinnerY}px, 0)`;
+  }
+
+  function updateSpokes(progress) {
+    const activeCount = Math.round(progress * spokes.length);
+    spokes.forEach((spoke, idx) => {
+      spoke.style.opacity = idx < activeCount ? String(0.28 + (idx / spokes.length) * 0.62) : '0';
+    });
+  }
+
+  function clearSpokeInlineStyles() {
+    spokes.forEach((spoke) => {
+      spoke.style.opacity = '';
+    });
+  }
+
+  function resetVisual(animate = true) {
+    spinner.classList.remove('is-ready', 'is-loading');
+    stage.classList.remove('is-active');
+    clearSpokeInlineStyles();
+    pullDist = 0;
+    setShift(0, animate);
   }
 
   document.addEventListener('touchstart', (e) => {
     if (isRefreshing || isSheetCurrentlyOpen() || e.touches.length !== 1) return;
     if (e.target && e.target.closest('input, textarea, select, .cf-scroll, .chip-row, .sheet')) return;
 
+    clearTimeout(clearTimer);
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     pullDist = 0;
-    mode = null;
-    tracking = isAtTop() || isAtBottom();
+    pulling = false;
+    tracking = isAtTop();
   }, { passive: true });
 
   document.addEventListener('touchmove', (e) => {
@@ -107,73 +117,69 @@ export function initSwipeRefresh({ onRefresh }) {
     const dx = e.touches[0].clientX - startX;
     const dy = e.touches[0].clientY - startY;
 
-    if (!mode) {
-      if (Math.abs(dy) < 10) return;
-      if (Math.abs(dx) > Math.abs(dy)) {
+    if (!pulling) {
+      if (Math.abs(dy) < 8) return;
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || !isAtTop()) {
         tracking = false;
         return;
       }
-      if (dy > 0 && isAtTop()) {
-        mode = 'top';
-      } else if (dy < 0 && isAtBottom()) {
-        mode = 'bottom';
-      } else {
-        tracking = false;
-        return;
-      }
+      pulling = true;
     }
 
-    const raw = mode === 'top' ? dy : -dy;
-    if (raw <= 0) {
-      resetIndicator();
+    if (dy <= 0) {
+      resetVisual(false);
       return;
     }
 
-    // Damped rubber-band pull curve
-    pullDist = Math.min(MAX_PULL, raw * 0.48);
-    if (pullDist > 6 && e.cancelable) {
+    // Smooth rubber-band resistance curve
+    pullDist = Math.min(MAX_PULL, Math.pow(dy, 0.86) * 0.92);
+    if (pullDist > 4 && e.cancelable) {
       e.preventDefault();
     }
-    updateVisual(pullDist, mode);
+
+    const progress = Math.min(1, pullDist / THRESHOLD);
+    const ready = pullDist >= THRESHOLD;
+
+    stage.classList.add('is-active');
+    stage.style.opacity = String(Math.min(1, progress * 1.15));
+    spinner.classList.toggle('is-ready', ready);
+    spinner.classList.remove('is-loading');
+    updateSpokes(progress);
+    setShift(pullDist, false);
   }, { passive: false });
 
   async function finishTouch() {
     if (!tracking) return;
-    const activeMode = mode;
-    const finalPull = pullDist;
+    const shouldRefresh = pulling && pullDist >= THRESHOLD;
     tracking = false;
-    mode = null;
+    pulling = false;
 
-    if (!activeMode || finalPull < THRESHOLD) {
-      resetIndicator();
+    if (!shouldRefresh) {
+      if (pullDist > 0) resetVisual(true);
       return;
     }
 
     isRefreshing = true;
-    indicator.classList.add('is-visible', 'is-loading');
-    indicator.classList.toggle('is-top', activeMode === 'top');
-    indicator.classList.toggle('is-bottom', activeMode === 'bottom');
-    indicator.classList.remove('is-ready');
-    indicator.style.transform = activeMode === 'top'
-      ? 'translateX(-50%) translateY(30px)'
-      : 'translateX(-50%) translateY(-30px)';
-    indicator.style.opacity = '1';
-    glyphEl.innerHTML = SVG_SPINNER;
-    textEl.textContent = 'Обновление…';
+    clearSpokeInlineStyles();
+    stage.classList.add('is-active');
+    stage.style.opacity = '1';
+    spinner.classList.remove('is-ready');
+    spinner.classList.add('is-loading');
+    setShift(HOLD_HEIGHT, true);
 
-    const minDelay = new Promise((r) => setTimeout(r, 380));
+    const minDelay = new Promise((r) => setTimeout(r, 520));
     try {
       await Promise.all([Promise.resolve(onRefresh?.()), minDelay]);
     } finally {
       isRefreshing = false;
-      resetIndicator();
+      resetVisual(true);
     }
   }
 
   document.addEventListener('touchend', finishTouch, { passive: true });
   document.addEventListener('touchcancel', () => {
     tracking = false;
-    mode = null;
-    if (!isRefreshing) resetIndicator();
+    pulling = false;
+    if (!isRefreshing && pullDist > 0) resetVisual(true);
   }, { passive: true });
 }

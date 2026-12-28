@@ -10,13 +10,70 @@
   <meta name="description" content="Onyx — минималистичное личное приложение для финансов в BYN" />
 
   <title>Onyx</title>
-  <link rel="manifest" href="./manifest.json?v=20" />
-  <link rel="icon" type="image/png" href="./assets/favicon.png?v=20" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png?v=20" />
-  <link rel="stylesheet" href="./css/styles.css?v=20" />
+  <script>
+    try {
+      var raw = localStorage.getItem('finflow_byn_v1');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.settings && parsed.settings.theme === 'light') {
+          document.documentElement.setAttribute('data-theme', 'light');
+          var m = document.getElementById('meta-theme-color');
+          if (m) m.setAttribute('content', '#F5F5F7');
+        }
+      }
+    } catch (e) {}
+  </script>
+  <link rel="manifest" href="./manifest.json?v=21" />
+  <link rel="icon" type="image/png" href="./assets/favicon.png?v=21" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png?v=21" />
+  <link rel="stylesheet" href="./css/styles.css?v=21" />
 </head>
 <body>
+  <!-- Choreographed Onyx Launch Splash -->
+  <div class="app-splash" id="app-splash" aria-hidden="true">
+    <div class="splash-stage">
+      <div class="splash-aura"></div>
+      <div class="splash-ring splash-ring-1"></div>
+      <div class="splash-ring splash-ring-2"></div>
+      <div class="splash-mark">
+        <svg class="splash-logo" viewBox="0 0 200 200" width="96" height="96" fill="none" aria-hidden="true">
+          <defs>
+            <mask id="onyx-arc-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+              <rect x="0" y="0" width="200" height="200" fill="#fff" />
+              <path d="M 31.84 113.99 A 51.00 51.00 0 0 1 96.32 60.86" stroke="#000" stroke-width="33" fill="none" stroke-linecap="butt" />
+              <path d="M 95.36 156.03 A 51.00 51.00 0 0 1 81.58 73.62" stroke="#000" stroke-width="33" fill="none" stroke-linecap="butt" />
+            </mask>
+          </defs>
+          <g class="onyx-knot-spin">
+            <g transform="rotate(0 100 100)">
+              <path class="onyx-ribbon onyx-r1" d="M 51.50 64.24 A 51.00 51.00 0 1 1 65.87 117.90" stroke="currentColor" stroke-width="21" stroke-linecap="butt" mask="url(#onyx-arc-mask)" />
+            </g>
+            <g transform="rotate(120 100 100)">
+              <path class="onyx-ribbon onyx-r2" d="M 51.50 64.24 A 51.00 51.00 0 1 1 65.87 117.90" stroke="currentColor" stroke-width="21" stroke-linecap="butt" mask="url(#onyx-arc-mask)" />
+            </g>
+            <g transform="rotate(240 100 100)">
+              <path class="onyx-ribbon onyx-r3" d="M 51.50 64.24 A 51.00 51.00 0 1 1 65.87 117.90" stroke="currentColor" stroke-width="21" stroke-linecap="butt" mask="url(#onyx-arc-mask)" />
+            </g>
+          </g>
+        </svg>
+        <div class="splash-sheen"></div>
+      </div>
+      <div class="splash-wordmark" aria-label="Onyx">
+        <span style="--i:0">O</span><span style="--i:1">N</span><span style="--i:2">Y</span><span style="--i:3">X</span>
+      </div>
+    </div>
+  </div>
+
   <div class="app-shell">
+    <!-- Top Native Pull-to-Refresh Loader -->
+    <div class="ptr-stage" id="ptr-stage" aria-hidden="true">
+      <div class="ptr-ios" id="ptr-ios">
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+
     <!-- Clean Minimalist Header -->
     <header class="app-header">
       <div class="header-left">
@@ -102,6 +159,15 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
   <input type="file" id="import-file-input" accept="application/json,.json" hidden />
 
-  <script type="module" src="./js/app.js?v=20"></script>
+  <script type="module" src="./js/app.js?v=21"></script>
+  <script>
+    setTimeout(function () {
+      var s = document.getElementById('app-splash');
+      if (s && !s.classList.contains('is-leaving')) {
+        s.classList.add('is-leaving');
+        setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 460);
+      }
+    }, 3200);
+  </script>
 </body>
 </html>

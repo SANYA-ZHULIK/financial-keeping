@@ -33,7 +33,7 @@ export function initSwipeRefresh({ onRefresh }) {
 
   const spokes = Array.from(spinner.querySelectorAll('span'));
   const THRESHOLD = 62;
-  const HOLD_HEIGHT = 54;
+  const HOLD_HEIGHT = 56;
   const MAX_PULL = 112;
   const SETTLE_MS = 280;
 
@@ -59,7 +59,7 @@ export function initSwipeRefresh({ onRefresh }) {
       header.style.transform = animate ? 'translate3d(0, 0, 0)' : '';
       main.style.transform = animate ? 'translate3d(0, 0, 0)' : '';
       stage.style.opacity = '0';
-      stage.style.transform = 'translate3d(0, -6px, 0)';
+      stage.style.transform = 'translate3d(0, -4px, 0)';
       if (animate) {
         clearTimer = window.setTimeout(() => {
           header.classList.remove('ptr-settling');
@@ -74,14 +74,14 @@ export function initSwipeRefresh({ onRefresh }) {
 
     header.style.transform = `translate3d(0, ${px}px, 0)`;
     main.style.transform = `translate3d(0, ${px}px, 0)`;
-    const spinnerY = Math.max(0, px * 0.5 - 12);
+    const spinnerY = Math.round(Math.min(26, px * 0.28));
     stage.style.transform = `translate3d(0, ${spinnerY}px, 0)`;
   }
 
   function updateSpokes(progress) {
-    const activeCount = Math.round(progress * spokes.length);
+    const activeCount = Math.max(1, Math.round(progress * spokes.length));
     spokes.forEach((spoke, idx) => {
-      spoke.style.opacity = idx < activeCount ? String(0.28 + (idx / spokes.length) * 0.62) : '0';
+      spoke.style.opacity = idx < activeCount ? String(0.32 + (idx / spokes.length) * 0.63) : '0';
     });
   }
 

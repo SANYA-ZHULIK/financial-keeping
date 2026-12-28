@@ -374,9 +374,125 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
 
   const upcomingBills = sortedFixedBills.filter((b) => !b.paid);
 
-  // 6 intervals across the exact payday period (actual spending + actual income + projected cumulative savings)
+  // Helper: summarize transactions into detailed KPI + breakdown list
+  const catMap = new Map((state.categories || []).map((c) => [c.id, { ...c, color: sanitizeColor(c.color) }]));
+  const getCat = (id, type) => catMap.get(id) || {
+    id: id || 'other',
+    name: type === 'income' ? 'Доход' : 'Прочее',
+    color: type === 'income' ? '#4ADE80' : '#71717A',
+    type
+  };
+
+  function buildPeriodStats(txs, { groupByCategory = true, daysCount = 1 } = {}) {
+    let expense = 0;
+    let income = 0;
+    let expenseCount = 0;
+    let incomeCount = 0;
+    const catTotals = new Map();
+    const rawItems = [];
+
+    for (const tx of txs) {
+      if (tx.type !== 'expense' && tx.type !== 'income') continue;
+      const amt = Number(tx.amount) || 0;
+      if (amt <= 0) continue;
+      const cat = getCat(tx.categoryId, tx.type);
+
+      if (tx.type === 'expense') {
+        expense += amt;
+        expenseCount += 1;
+      } else {
+        income += amt;
+        incomeCount += 1;
+      }
+
+      if (groupByCategory) {
+        const key = `${tx.type}:${cat.id}`;
+        const prev = catTotals.get(key) || { title: cat.name, color: cat.color, amount: 0, count: 0, type: tx.type };
+        prev.amount += amt;
+        prev.count += 1;
+        catTotals.set(key, prev);
+      } else {
+        rawItems.push({
+          title: (tx.note && tx.note.trim()) || cat.name,
+          subtitle: cat.name,
+          color: cat.color,
+          amount: Math.round(amt * 100) / 100,
+          type: tx.type
+        });
+      }
+    }
+
+    expense = Math.round(expense * 100) / 100;
+    income = Math.round(income * 100) / 100;
+    const net = Math.round((income - expense) * 100) / 100;
+    const avgExpensePerDay = daysCount > 0 ? Math.round((expense / daysCount) * 100) / 100 : 0;
+
+    let breakdown;
+    if (groupByCategory) {
+      breakdown = [...catTotals.values()]
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 4)
+        .map((item) => {
+          const base = item.type === 'expense' ? expense : income;
+          const pct = base > 0 ? Math.round((item.amount / base) * 100) : 0;
+          return {
+            title: item.title,
+            subtitle: `${pct}% · ${item.count} оп.`,
+            color: item.color,
+            amount: Math.round(item.amount * 100) / 100,
+            type: item.type
+          };
+        });
+    } else {
+      breakdown = rawItems.sort((a, b) => b.amount - a.amount).slice(0, 4);
+    }
+
+    return {
+      expense,
+      income,
+      net,
+      expenseCount,
+      incomeCount,
+      avgExpensePerDay,
+      breakdown
+    };
+  }
+
+  // Group period transactions by dayIdx for O(N) series assembly
+  const txsByDayIdx = Array.from({ length: totalDays }, () => []);
+  for (const tx of monthTxs) {
+    if (tx.type !== 'expense' && tx.type !== 'income') continue;
+    const [ty, tm, td] = tx.date.split('-').map(Number);
+    const dayIdx = diffDays(bounds.startDate, makeLocalDate(ty, tm, td));
+    if (dayIdx >= 0 && dayIdx < totalDays) {
+      txsByDayIdx[dayIdx].push(tx);
+    }
+  }
+
+  // 1) Daily series (days elapsed in current period, or all days for past; min 5 points so curve renders cleanly)
+  const dailyLimit = mode === 'current'
+    ? Math.min(totalDays, Math.max(5, daysElapsed))
+    : mode === 'past'
+      ? totalDays
+      : Math.min(totalDays, 7);
+  const dailySeries = [];
+  for (let d = 0; d < dailyLimit; d++) {
+    const dt = new Date(bounds.startDate.getFullYear(), bounds.startDate.getMonth(), bounds.startDate.getDate() + d);
+    const iso = formatDateISO(dt);
+    const shortLbl = `${dt.getDate()} ${MONTH_GEN_SHORT[dt.getMonth()]}`;
+    const stats = buildPeriodStats(txsByDayIdx[d], { groupByCategory: false, daysCount: 1 });
+    dailySeries.push({
+      iso,
+      label: shortLbl.toUpperCase(),
+      fullLabel: formatShortDate(iso, today),
+      ...stats
+    });
+  }
+
+  // 2) 6 intervals across the exact payday period (weekly/interval series + projected cumulative savings)
   const buckets = [];
   const incomeBuckets = [];
+  const weeklySeries = [];
   const projectedSavingsBuckets = [];
   const bucketLabels = [];
   const projectedSavingsLabels = [];
@@ -393,10 +509,12 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     const endIdx = i === bucketCount - 1 ? totalDays : Math.min(totalDays, Math.floor((i + 1) * step));
     let expSum = 0;
     let incSum = 0;
+    const intervalTxs = [];
     for (let d = startIdx; d < endIdx; d++) {
       const dayActual = spentByDay[d] || 0;
       expSum += dayActual;
       incSum += incomeByDay[d] || 0;
+      if (txsByDayIdx[d].length) intervalTxs.push(...txsByDayIdx[d]);
       if (mode === 'past' || (mode === 'current' && d < daysElapsed)) {
         cumProjectedExpense += dayActual;
       } else {
@@ -411,32 +529,41 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     projectedSavingsBuckets.push(Math.max(0, projectedAtPoint));
 
     const labelDate = new Date(bounds.startDate.getFullYear(), bounds.startDate.getMonth(), bounds.startDate.getDate() + startIdx);
-    bucketLabels.push(`${labelDate.getDate()} ${MONTH_GEN_SHORT[labelDate.getMonth()]}`);
-
     const endLabelDate = new Date(bounds.startDate.getFullYear(), bounds.startDate.getMonth(), bounds.startDate.getDate() + Math.max(startIdx, endIdx - 1));
-    projectedSavingsLabels.push(`${endLabelDate.getDate()} ${MONTH_GEN_SHORT[endLabelDate.getMonth()]}`);
+    const startStr = `${labelDate.getDate()} ${MONTH_GEN_SHORT[labelDate.getMonth()]}`;
+    const endStr = `${endLabelDate.getDate()} ${MONTH_GEN_SHORT[endLabelDate.getMonth()]}`;
+    const rangeLabel = labelDate.getMonth() === endLabelDate.getMonth()
+      ? `${labelDate.getDate()}–${endLabelDate.getDate()} ${MONTH_GEN_SHORT[endLabelDate.getMonth()]}`
+      : `${startStr} – ${endStr}`;
+
+    bucketLabels.push(startStr);
+    projectedSavingsLabels.push(endStr);
+
+    const intervalDays = Math.max(1, endIdx - startIdx);
+    const stats = buildPeriodStats(intervalTxs, { groupByCategory: true, daysCount: intervalDays });
+    weeklySeries.push({
+      label: rangeLabel.toUpperCase(),
+      fullLabel: rangeLabel,
+      daysCount: intervalDays,
+      ...stats
+    });
   }
 
-  // Last 5 periods ending at periodKey for multi-month Expenses vs Income comparison
+  // 3) Last 6 periods ending at periodKey for multi-month Expenses vs Income comparison
   const periodHistory = [];
-  for (let offset = -4; offset <= 0; offset++) {
+  for (let offset = -5; offset <= 0; offset++) {
     const pk = shiftMonthKey(periodKey, offset);
     const pb = getPeriodBounds(pk, payday);
     const [, pm] = pk.split('-').map(Number);
-    let pExp = 0;
-    let pInc = 0;
-    for (const tx of state.transactions) {
-      if (!tx.date || tx.date < pb.startISO || tx.date > pb.endISO) continue;
-      const a = Number(tx.amount) || 0;
-      if (tx.type === 'expense') pExp += a;
-      else if (tx.type === 'income') pInc += a;
-    }
+    const pTxs = state.transactions.filter((tx) => tx.date && tx.date >= pb.startISO && tx.date <= pb.endISO);
+    const stats = buildPeriodStats(pTxs, { groupByCategory: true, daysCount: pb.totalDays });
     periodHistory.push({
       key: pk,
       label: MONTH_NAMES[pm - 1].toUpperCase(),
+      fullLabel: pb.label,
       shortLabel: MONTH_NAMES[pm - 1],
-      expense: Math.round(pExp * 100) / 100,
-      income: Math.round(pInc * 100) / 100
+      daysCount: pb.totalDays,
+      ...stats
     });
   }
 
@@ -498,6 +625,8 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     projectedSavingsBuckets,
     splineLabels: bucketLabels,
     projectedSavingsLabels,
+    dailySeries,
+    weeklySeries,
     periodHistory
   };
 }

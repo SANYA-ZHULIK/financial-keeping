@@ -3,7 +3,7 @@ import { formatMoney, formatMonthNameOnly, formatNumber } from '../finance.js';
 import { renderCashflowCurves, renderSegmentedRing, renderSplineWave } from '../charts.js';
 import { esc } from '../utils.js';
 
-export function renderAnalyticsTab(m, analyticsMode, trendScope = 'period') {
+export function renderAnalyticsTab(m, analyticsMode, trendScope = 'days') {
   const isForecast = analyticsMode === 'forecast';
   const mainVal = isForecast ? m.projectedEndBalance : m.flexibleRemaining;
   const mainLabel = isForecast ? 'Прогноз свободного остатка' : 'Свободный остаток';
@@ -24,19 +24,25 @@ export function renderAnalyticsTab(m, analyticsMode, trendScope = 'period') {
   ].join('');
 
   const periodShort = formatMonthNameOnly(m.monthKey, m.payday);
-  const isMonthsScope = trendScope === 'months';
+  const scope = (trendScope === 'weeks' || trendScope === 'months') ? trendScope : 'days';
 
   const trendTitle = isForecast ? 'Прогноз накоплений' : 'Расходы и доходы';
   const trendHeaderRight = isForecast
     ? `<span class="chart-badge is-forecast num">${formatMoney(Math.max(0, m.projectedTotalSavings))}</span>`
     : `
       <div class="mini-toggle" role="tablist" aria-label="Масштаб графика">
-        <button type="button" class="mini-toggle-btn ${!isMonthsScope ? 'active' : ''}" data-action="analytics-trend-scope" data-val="period">Период</button>
-        <button type="button" class="mini-toggle-btn ${isMonthsScope ? 'active' : ''}" data-action="analytics-trend-scope" data-val="months">Месяцы</button>
+        <button type="button" class="mini-toggle-btn ${scope === 'days' ? 'active' : ''}" data-action="analytics-trend-scope" data-val="days">Дни</button>
+        <button type="button" class="mini-toggle-btn ${scope === 'weeks' ? 'active' : ''}" data-action="analytics-trend-scope" data-val="weeks">Недели</button>
+        <button type="button" class="mini-toggle-btn ${scope === 'months' ? 'active' : ''}" data-action="analytics-trend-scope" data-val="months">Месяцы</button>
       </div>
     `;
 
-  const history = Array.isArray(m.periodHistory) ? m.periodHistory : [];
+  const activeSeries = scope === 'months'
+    ? (m.periodHistory || [])
+    : scope === 'weeks'
+      ? (m.weeklySeries || [])
+      : (m.dailySeries || []);
+
   const trendChartHtml = isForecast
     ? renderSplineWave(
         m.projectedSavingsBuckets,
@@ -44,20 +50,10 @@ export function renderAnalyticsTab(m, analyticsMode, trendScope = 'period') {
         'var(--chart-forecast)',
         { prefixLabel: 'К' }
       )
-    : isMonthsScope
-      ? renderCashflowCurves({
-          expenses: history.map((h) => h.expense),
-          incomes: history.map((h) => h.income),
-          labels: history.map((h) => h.label),
-          fullLabels: history.map((h) => h.shortLabel),
-          defaultIdx: Math.max(0, history.length - 1)
-        })
-      : renderCashflowCurves({
-          expenses: m.splineBuckets || [],
-          incomes: m.incomeBuckets || [],
-          labels: (m.splineLabels || []).map((l) => l.toUpperCase()),
-          fullLabels: (m.splineLabels || []).map((l) => `с ${l}`)
-        });
+    : renderCashflowCurves({
+        series: activeSeries,
+        defaultIdx: scope === 'months' ? Math.max(0, activeSeries.length - 1) : null
+      });
 
   const topLeaks = m.categoryStats
     .filter((c) => c.spent > 0)

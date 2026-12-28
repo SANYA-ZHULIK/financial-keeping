@@ -259,16 +259,54 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
   `;
 }
 
+function formatOpsCount(n) {
+  const count = Number(n) || 0;
+  return `${count} оп.`;
+}
+
 /**
  * Dual-curve Expenses (−) vs Income (+) monotone spline chart with direct point labels,
- * vertical active indicator line, and interactive point selection.
+ * vertical active indicator line, and interactive per-point detailed statistics panel.
  */
-export function renderCashflowCurves({ expenses = [], incomes = [], labels = [], fullLabels = [], defaultIdx = null }) {
-  const n = Math.max(expenses.length, incomes.length, labels.length);
-  const expVals = Array.from({ length: n }, (_, i) => Math.max(0, Number(expenses[i]) || 0));
-  const incVals = Array.from({ length: n }, (_, i) => Math.max(0, Number(incomes[i]) || 0));
-  const safeLabels = Array.from({ length: n }, (_, i) => String(labels[i] ?? ''));
-  const safeFull = Array.from({ length: n }, (_, i) => String(fullLabels[i] ?? safeLabels[i]));
+export function renderCashflowCurves({ series = null, expenses = [], incomes = [], labels = [], fullLabels = [], defaultIdx = null }) {
+  const normalizedSeries = Array.isArray(series) && series.length > 0
+    ? series.map((pt) => {
+        const exp = Math.max(0, Number(pt.expense) || 0);
+        const inc = Math.max(0, Number(pt.income) || 0);
+        const net = Number.isFinite(Number(pt.net)) ? Number(pt.net) : Math.round((inc - exp) * 100) / 100;
+        return {
+          label: String(pt.label ?? ''),
+          fullLabel: String(pt.fullLabel ?? pt.shortLabel ?? pt.label ?? ''),
+          expense: exp,
+          income: inc,
+          net,
+          expenseCount: Number(pt.expenseCount) || 0,
+          incomeCount: Number(pt.incomeCount) || 0,
+          daysCount: Number(pt.daysCount) || 1,
+          avgExpensePerDay: Number(pt.avgExpensePerDay) || 0,
+          breakdown: Array.isArray(pt.breakdown) ? pt.breakdown : []
+        };
+      })
+    : Array.from({ length: Math.max(expenses.length, incomes.length, labels.length) }, (_, i) => {
+        const exp = Math.max(0, Number(expenses[i]) || 0);
+        const inc = Math.max(0, Number(incomes[i]) || 0);
+        return {
+          label: String(labels[i] ?? ''),
+          fullLabel: String(fullLabels[i] ?? labels[i] ?? ''),
+          expense: exp,
+          income: inc,
+          net: Math.round((inc - exp) * 100) / 100,
+          expenseCount: exp > 0 ? 1 : 0,
+          incomeCount: inc > 0 ? 1 : 0,
+          daysCount: 1,
+          avgExpensePerDay: exp,
+          breakdown: []
+        };
+      });
+
+  const n = normalizedSeries.length;
+  const expVals = normalizedSeries.map((s) => s.expense);
+  const incVals = normalizedSeries.map((s) => s.income);
 
   const maxAll = Math.max(...expVals, ...incVals);
   if (n < 2 || maxAll <= 0) {
@@ -288,10 +326,10 @@ export function renderCashflowCurves({ expenses = [], incomes = [], labels = [],
     }
   }
 
-  const colStep = 74;
-  const padX = 42;
+  const colStep = n > 7 ? 68 : 78;
+  const padX = 44;
   const width = Math.max(320, padX * 2 + (n - 1) * colStep);
-  const height = 166;
+  const height = 164;
   const padTop = 30;
   const padBottom = 30;
   const plotH = height - padTop - padBottom;
@@ -315,7 +353,7 @@ export function renderCashflowCurves({ expenses = [], incomes = [], labels = [],
   const expGradId = `cf-exp-grad-${uidNum}`;
   const incGradId = `cf-inc-grad-${uidNum}`;
 
-  const columnsHtml = Array.from({ length: n }, (_, idx) => {
+  const columnsHtml = normalizedSeries.map((item, idx) => {
     const ep = expPts[idx];
     const ip = incPts[idx];
     const isActive = idx === activeIdx;
@@ -337,7 +375,6 @@ export function renderCashflowCurves({ expenses = [], incomes = [], labels = [],
       }
     }
 
-    // Clamp cleanly inside SVG vertical bounds
     expLabelY = Math.max(13, Math.min(height - 8, expLabelY));
     incLabelY = Math.max(13, Math.min(height - 8, incLabelY));
 
@@ -348,12 +385,9 @@ export function renderCashflowCurves({ expenses = [], incomes = [], labels = [],
       <g
         class="cf-col ${isActive ? 'is-active' : ''}"
         data-cf-idx="${idx}"
-        data-cf-label="${esc(safeFull[idx])}"
-        data-cf-expense="−${esc(formatMoney(ep.v))}"
-        data-cf-income="+${esc(formatMoney(ip.v))}"
         role="button"
         tabindex="0"
-        aria-label="${esc(safeFull[idx])}: расходы ${esc(formatMoney(ep.v))}, доходы ${esc(formatMoney(ip.v))}"
+        aria-label="${esc(item.fullLabel)}: расходы ${esc(formatMoney(ep.v))}, доходы ${esc(formatMoney(ip.v))}"
       >
         <rect x="${hitX.toFixed(1)}" y="0" width="${hitW.toFixed(1)}" height="${height}" fill="transparent" />
         <line class="cf-guide" x1="${ep.x.toFixed(1)}" y1="6" x2="${ep.x.toFixed(1)}" y2="${height - 4}" />
@@ -374,7 +408,7 @@ export function renderCashflowCurves({ expenses = [], incomes = [], labels = [],
     `;
   }).join('');
 
-  const axisHtml = safeLabels.map((lbl, idx) => {
+  const axisHtml = normalizedSeries.map((item, idx) => {
     const xPct = ((expPts[idx].x / width) * 100).toFixed(2);
     return `
       <button
@@ -382,24 +416,71 @@ export function renderCashflowCurves({ expenses = [], incomes = [], labels = [],
         class="cf-axis-btn ${idx === activeIdx ? 'is-active' : ''}"
         style="left:${xPct}%;"
         data-cf-idx="${idx}"
-        data-cf-label="${esc(safeFull[idx])}"
-        data-cf-expense="−${esc(formatMoney(expVals[idx]))}"
-        data-cf-income="+${esc(formatMoney(incVals[idx]))}"
-      >${esc(lbl)}</button>
+      >${esc(item.label)}</button>
+    `;
+  }).join('');
+
+  const detailPanesHtml = normalizedSeries.map((item, idx) => {
+    const netClass = item.net > 0 ? 'is-positive' : item.net < 0 ? 'is-negative' : '';
+    const netText = item.net > 0 ? `+${formatNumber(item.net)}` : formatNumber(item.net);
+    const avgBadge = item.daysCount > 1 && item.expense > 0
+      ? `<span class="cf-pane-avg num">≈ ${formatMoney(item.avgExpensePerDay)}/день</span>`
+      : `<span class="cf-pane-avg">BYN</span>`;
+
+    const breakdownHtml = item.breakdown.length > 0
+      ? `
+        <div class="cf-breakdown-list">
+          ${item.breakdown.map((b) => {
+            const safeColor = sanitizeColor(b.color);
+            const prefix = b.type === 'income' ? '+' : '−';
+            const amtClass = b.type === 'income' ? 'is-income' : 'is-expense';
+            return `
+              <div class="cf-breakdown-row">
+                <div class="cf-breakdown-left">
+                  <span class="cf-breakdown-bar" style="background:${safeColor}"></span>
+                  <div class="cf-breakdown-text">
+                    <span class="cf-breakdown-title">${esc(b.title)}</span>
+                    ${b.subtitle ? `<span class="cf-breakdown-sub">${esc(b.subtitle)}</span>` : ''}
+                  </div>
+                </div>
+                <span class="cf-breakdown-amt ${amtClass} num">${prefix}${formatMoney(b.amount)}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `
+      : `<div class="cf-breakdown-empty">Нет операций за этот отрезок</div>`;
+
+    return `
+      <div class="cf-detail-pane ${idx === activeIdx ? 'is-active' : ''}" data-cf-pane="${idx}">
+        <div class="cf-pane-head">
+          <span class="cf-pane-title">${esc(item.fullLabel)}</span>
+          ${avgBadge}
+        </div>
+        <div class="cf-kpi-grid">
+          <div class="cf-kpi-box">
+            <span class="cf-kpi-label">Расходы</span>
+            <span class="cf-kpi-val is-expense num">−${formatNumber(item.expense)}</span>
+            <span class="cf-kpi-sub">${formatOpsCount(item.expenseCount)}</span>
+          </div>
+          <div class="cf-kpi-box">
+            <span class="cf-kpi-label">Доходы</span>
+            <span class="cf-kpi-val is-income num">+${formatNumber(item.income)}</span>
+            <span class="cf-kpi-sub">${formatOpsCount(item.incomeCount)}</span>
+          </div>
+          <div class="cf-kpi-box">
+            <span class="cf-kpi-label">Итог</span>
+            <span class="cf-kpi-val ${netClass} num">${netText}</span>
+            <span class="cf-kpi-sub">${item.net >= 0 ? 'В плюсе' : 'В минусе'}</span>
+          </div>
+        </div>
+        ${breakdownHtml}
+      </div>
     `;
   }).join('');
 
   return `
     <div class="cf-chart" data-cf-chart="1">
-      <div class="cf-readout">
-        <span class="cf-readout-period" data-cf-readout="label">${esc(safeFull[activeIdx])}</span>
-        <div class="cf-readout-nums num">
-          <span class="cf-readout-exp" data-cf-readout="expense">−${formatMoney(expVals[activeIdx])}</span>
-          <span class="cf-readout-sep">·</span>
-          <span class="cf-readout-inc" data-cf-readout="income">+${formatMoney(incVals[activeIdx])}</span>
-        </div>
-      </div>
-
       <div class="cf-scroll" data-cf-scroll="1">
         <div class="cf-canvas" style="min-width:${width}px;">
           <svg class="chart-svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -424,6 +505,10 @@ export function renderCashflowCurves({ expenses = [], incomes = [], labels = [],
             ${axisHtml}
           </div>
         </div>
+      </div>
+
+      <div class="cf-details">
+        ${detailPanesHtml}
       </div>
     </div>
   `;

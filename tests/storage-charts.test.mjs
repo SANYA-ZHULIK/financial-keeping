@@ -109,14 +109,27 @@ describe('Charts security and edge cases', () => {
     assert.equal((html.match(/legend-name">Прочее</g) || []).length, 1);
   });
 
-  it('renders dual-line cashflow curves with expense and income labels and escapes inputs', () => {
+  it('renders dual-line cashflow curves with expense/income labels, KPIs, breakdown, and escapes inputs', () => {
     const emptyHtml = renderCashflowCurves({ expenses: [0, 0], incomes: [0, 0], labels: ['А', 'Б'] });
     assert.ok(emptyHtml.includes('empty-state'));
 
     const html = renderCashflowCurves({
-      expenses: [142, 186, 92],
-      incomes: [135, 143, 142],
-      labels: ['ФЕВ', '<img src=x>', 'АПР'],
+      series: [
+        { label: 'ФЕВ', fullLabel: 'Февраль', expense: 142, income: 135, net: -7, expenseCount: 4, incomeCount: 1, daysCount: 28, avgExpensePerDay: 5.07, breakdown: [] },
+        {
+          label: '<img src=x>',
+          fullLabel: 'Март',
+          expense: 186,
+          income: 143,
+          net: -43,
+          expenseCount: 6,
+          incomeCount: 2,
+          daysCount: 31,
+          avgExpensePerDay: 6,
+          breakdown: [{ title: 'Продукты', subtitle: '60% · 3 оп.', color: '#8ED1FC', amount: 112, type: 'expense' }]
+        },
+        { label: 'АПР', fullLabel: 'Апрель', expense: 92, income: 142, net: 50, expenseCount: 2, incomeCount: 1, daysCount: 30, avgExpensePerDay: 3.07, breakdown: [] }
+      ],
       defaultIdx: 1
     });
     assert.ok(!html.includes('<img src=x>'));
@@ -125,6 +138,9 @@ describe('Charts security and edge cases', () => {
     assert.ok(html.includes('cf-val-inc'));
     assert.ok(html.includes('− 186'));
     assert.ok(html.includes('+ 143'));
+    assert.ok(html.includes('cf-kpi-grid'));
+    assert.ok(html.includes('Продукты'));
+    assert.ok(html.includes('data-cf-pane="1"'));
   });
 
   it('escapes axis labels and sanitizes stroke color in renderSplineWave', () => {

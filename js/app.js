@@ -47,7 +47,7 @@ let txFilterType = 'all';
 let txFilterCategory = 'all';
 let txSearchQuery = '';
 let analyticsMode = 'month';
-let analyticsTrendScope = 'period';
+let analyticsTrendScope = 'days';
 
 const mainEl = document.getElementById('app-main');
 const pageTitleEl = document.getElementById('page-title');
@@ -349,12 +349,9 @@ function activateChartItem(el) {
     cfChart.querySelectorAll('[data-cf-idx]').forEach((item) => {
       item.classList.toggle('is-active', item.dataset.cfIdx === idx);
     });
-    const lblEl = cfChart.querySelector('[data-cf-readout="label"]');
-    const expEl = cfChart.querySelector('[data-cf-readout="expense"]');
-    const incEl = cfChart.querySelector('[data-cf-readout="income"]');
-    if (lblEl) lblEl.textContent = el.dataset.cfLabel || '';
-    if (expEl) expEl.textContent = el.dataset.cfExpense || '';
-    if (incEl) incEl.textContent = el.dataset.cfIncome || '';
+    cfChart.querySelectorAll('[data-cf-pane]').forEach((pane) => {
+      pane.classList.toggle('is-active', pane.dataset.cfPane === idx);
+    });
     return true;
   }
 

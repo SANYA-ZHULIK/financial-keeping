@@ -1,15 +1,16 @@
-const CACHE_NAME = 'onyx-v19';
+const CACHE_NAME = 'onyx-v20';
 const ASSETS = [
   './',
   './index.html',
-  './manifest.json?v=19',
-  './css/styles.css?v=19',
-  './js/app.js?v=19',
+  './manifest.json?v=20',
+  './css/styles.css?v=20',
+  './js/app.js?v=20',
   './js/utils.js',
   './js/storage.js',
   './js/sync.js',
   './js/finance.js',
   './js/charts.js',
+  './js/ui/gestures.js',
   './js/ui/inputs.js',
   './js/ui/sheet.js',
   './js/views/shared.js',

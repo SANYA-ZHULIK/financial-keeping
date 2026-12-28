@@ -12,6 +12,7 @@ import {
   getCurrentPeriodKey,
   shiftMonthKey
 } from './finance.js';
+import { initNoZoomGuards, initSwipeRefresh } from './ui/gestures.js';
 import { closeSheet, initSheetController, showToast } from './ui/sheet.js';
 import { renderOverviewTab } from './views/overview.js';
 import { renderPlanTab } from './views/plan.js';
@@ -417,6 +418,38 @@ if ('serviceWorker' in navigator) {
     }).catch(() => {});
   });
 }
+
+async function refreshApp() {
+  // 1) Check Service Worker for a newer deployed build (triggers controllerchange -> reload if found)
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        await reg.update();
+        if (reg.waiting) {
+          window.location.reload();
+          return;
+        }
+      }
+    } catch {
+      // ignore offline SW update failures
+    }
+  }
+
+  // 2) Pull fresh Supabase bank SMS / cloud state if configured
+  if (isSyncConfigured()) {
+    await runSync({ silent: false, forceToast: true });
+    render(false);
+    return;
+  }
+
+  // 3) Re-render fresh metrics (e.g. date/day rollover)
+  render(true);
+  showToast('Обновлено');
+}
+
+initNoZoomGuards();
+initSwipeRefresh({ onRefresh: refreshApp });
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && isSyncConfigured() && Date.now() - lastAutoSyncMs > 5000) {

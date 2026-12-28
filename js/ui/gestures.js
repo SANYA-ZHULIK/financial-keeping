@@ -19,6 +19,30 @@ export function initNoZoomGuards() {
 }
 
 /**
+ * Requests portrait-primary orientation lock via Screen Orientation API where supported
+ * (Android Chrome / Chromium PWAs). Silently no-ops on iOS WebKit, which falls back to
+ * the CSS landscape guard overlay.
+ */
+export function initPortraitLock() {
+  const tryLock = () => {
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        const res = screen.orientation.lock('portrait-primary');
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    } catch {
+      // Unsupported on iOS Safari / desktop browsers
+    }
+  };
+
+  tryLock();
+  window.addEventListener('orientationchange', tryLock, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') tryLock();
+  });
+}
+
+/**
  * Native iOS / Google style top pull-to-refresh:
  * pulling content downward from the top reveals a 12-spoke activity spinner
  * above the header, smoothly shifts content down, refreshes silently without toasts,

@@ -12,7 +12,7 @@ import {
   getCurrentPeriodKey,
   shiftMonthKey
 } from './finance.js';
-import { initNoZoomGuards, initSwipeRefresh } from './ui/gestures.js';
+import { initNoZoomGuards, initPortraitLock, initSwipeRefresh } from './ui/gestures.js';
 import { closeSheet, initSheetController, showToast } from './ui/sheet.js';
 import { dismissAppSplash } from './ui/splash.js';
 import { renderOverviewTab } from './views/overview.js';
@@ -451,6 +451,7 @@ async function refreshApp() {
 }
 
 initNoZoomGuards();
+initPortraitLock();
 initSwipeRefresh({ onRefresh: refreshApp });
 
 document.addEventListener('visibilitychange', () => {

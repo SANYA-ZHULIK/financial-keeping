@@ -2469,4 +2469,77 @@ button:focus-visible {
   100% { opacity: 0.16; }
 }
 
+/* ==========================================================
+   Portrait-Only Guard for Mobile Landscape (iOS PWA fallback)
+   ========================================================== */
+.landscape-guard {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  align-items: center;
+  justify-content: center;
+  padding: 24px env(safe-area-inset-right, 24px) 24px env(safe-area-inset-left, 24px);
+  text-align: center;
+}
+
+.landscape-guard-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 280px;
+}
+
+.landscape-phone-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.landscape-phone-icon svg {
+  animation: landscapeTiltHint 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.landscape-guard-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.landscape-guard-sub {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+@keyframes landscapeTiltHint {
+  0%, 15%   { transform: rotate(-90deg); opacity: 0.72; }
+  50%, 75%  { transform: rotate(0deg); opacity: 1; }
+  100%      { transform: rotate(-90deg); opacity: 0.72; }
+}
+
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 520px) and (pointer: coarse) {
+  .landscape-guard {
+    display: flex;
+  }
+
+  .app-shell,
+  .sheet-backdrop {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+
 

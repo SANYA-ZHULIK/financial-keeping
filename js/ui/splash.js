@@ -22,6 +22,7 @@ export function dismissAppSplash() {
   const waitMs = Math.max(0, targetMs - elapsed);
 
   window.setTimeout(() => {
+    document.body.classList.remove('is-splashing');
     const shell = document.querySelector('.app-shell');
     if (shell) shell.classList.add('is-revealed');
     splash.classList.add('is-leaving');

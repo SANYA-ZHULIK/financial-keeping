@@ -94,7 +94,7 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--bg-body);
+  background: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 15px;
@@ -126,6 +126,10 @@ button, input, select {
 }
 
 @media (min-width: 480px) {
+  html, body {
+    background: var(--bg-body);
+  }
+
   .app-shell {
     border-left: 1px solid var(--divider);
     border-right: 1px solid var(--divider);
@@ -2134,12 +2138,23 @@ button:focus-visible {
 /* ==========================================================
    Choreographed Onyx Launch Splash Animation
    ========================================================== */
+body.is-splashing {
+  overflow: hidden;
+}
+
+body.is-splashing .app-shell {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .app-splash {
   position: fixed;
   top: 0;
   left: 0;
-  right: 0;
-  bottom: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  min-height: 100%;
   z-index: 999;
   display: flex;
   align-items: center;

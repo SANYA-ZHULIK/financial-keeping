@@ -727,29 +727,30 @@ button, input, select {
 }
 
 .pie-active-bar {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 9px 12px 9px 14px;
   border-radius: 12px;
   background: var(--bg-surface-2);
   border: 1px solid var(--border);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.pie-active-bar:active {
+  transform: scale(0.985);
+  border-color: var(--border-strong);
 }
 
 .pie-active-left {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
-}
-
-.pie-active-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  transition: background 0.18s ease;
 }
 
 .pie-active-name {
@@ -763,8 +764,8 @@ button, input, select {
 
 .pie-active-right {
   display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 7px;
   flex-shrink: 0;
 }
 
@@ -778,6 +779,12 @@ button, input, select {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.pie-active-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  margin-left: 1px;
 }
 
 .ring-layout {

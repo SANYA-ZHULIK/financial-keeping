@@ -235,6 +235,7 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
         class="pie-slice ${idx === 0 ? 'is-active' : ''}"
         style="--pop-x:${popX.toFixed(1)}px; --pop-y:${popY.toFixed(1)}px;"
         data-ring-idx="${idx}"
+        data-ring-cat-id="${esc(item.id)}"
         data-ring-pct="${pct}%"
         data-ring-name="${esc(item.name)}"
         data-ring-amount="${esc(moneyStr)}"
@@ -254,16 +255,23 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
 
   return `
     <div class="pie-card-wrap" data-ring-chart="1">
-      <div class="pie-active-bar">
+      <button
+        type="button"
+        class="pie-active-bar"
+        data-action="goto-category-history"
+        data-cat-id="${esc(items[0].id)}"
+        data-ring-link="1"
+        aria-label="Открыть операции категории ${esc(items[0].name)}"
+      >
         <div class="pie-active-left">
-          <span class="pie-active-dot" data-ring-readout="color" style="background:${items[0].color}"></span>
           <span class="pie-active-name" data-ring-readout="name">${esc(items[0].name)}</span>
         </div>
         <div class="pie-active-right num">
           <span class="pie-active-amt" data-ring-readout="amount">${topMoney}</span>
           <span class="pie-active-pct" data-ring-readout="pct">${topPct}%</span>
+          <svg class="pie-active-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
         </div>
-      </div>
+      </button>
 
       <div class="ring-layout">
         <div class="pie-box">
@@ -281,6 +289,7 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
                 type="button"
                 class="bar-legend-item ${idx === 0 ? 'is-active' : ''}"
                 data-ring-idx="${idx}"
+                data-ring-cat-id="${esc(item.id)}"
                 data-ring-pct="${pct}%"
                 data-ring-name="${esc(item.name)}"
                 data-ring-amount="${esc(moneyStr)}"

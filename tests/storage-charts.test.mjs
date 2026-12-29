@@ -130,6 +130,9 @@ describe('Charts security and edge cases', () => {
     ], 1000);
     assert.ok(html.includes('data-ring-pct="1%"'), 'Displayed percentage must stay real 1%');
     assert.ok(html.includes('28%'));
+    assert.ok(!html.includes('pie-active-dot'), 'Analytics banner must not render colored dot');
+    assert.ok(html.includes('data-action="goto-category-history"'), 'Analytics banner must link to category history');
+    assert.ok(html.includes('data-cat-id="groceries"'), 'Default banner link must target top category');
   });
 
   it('renders dual-line cashflow curves with expense/income labels, KPIs, breakdown, and escapes inputs', () => {

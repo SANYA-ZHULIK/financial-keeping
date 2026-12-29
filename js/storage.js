@@ -180,7 +180,8 @@ function sanitizeTransactions(txs) {
       ...(tx.isAdjustment ? { isAdjustment: true } : {}),
       ...(typeof tx.smsId === 'string' && tx.smsId.trim() ? { smsId: tx.smsId.trim() } : {}),
       ...(typeof tx.source === 'string' && tx.source.trim() ? { source: tx.source.trim() } : {}),
-      ...(typeof tx.smsCreatedAt === 'string' && tx.smsCreatedAt.trim() ? { smsCreatedAt: tx.smsCreatedAt.trim() } : {})
+      ...(typeof tx.smsCreatedAt === 'string' && tx.smsCreatedAt.trim() ? { smsCreatedAt: tx.smsCreatedAt.trim() } : {}),
+      ...(Number.isFinite(Number(tx.cardBalance)) && Number(tx.cardBalance) >= 0 ? { cardBalance: Math.round(Number(tx.cardBalance) * 100) / 100 } : {})
     }));
 }
 

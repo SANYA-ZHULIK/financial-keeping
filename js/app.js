@@ -83,22 +83,35 @@ function pluralizeOps(n) {
   return `${n} операций`;
 }
 
+function flushPendingPush() {
+  if (!pushDebounceTimer) return;
+  clearTimeout(pushDebounceTimer);
+  pushDebounceTimer = null;
+  if (!isSyncConfigured() || state.isDemo) return;
+  pushStateToSupabase(state).catch(() => {});
+}
+
 function scheduleCloudPush() {
   if (!isSyncConfigured() || state.isDemo) return;
   clearTimeout(pushDebounceTimer);
   pushDebounceTimer = setTimeout(() => {
+    pushDebounceTimer = null;
     pushStateToSupabase(state).catch(() => {});
-  }, 900);
+  }, 500);
 }
 
 async function runSync({ silent = true, forceToast = false, suppressToast = false } = {}) {
   if (isSyncRunning || !isSyncConfigured()) return;
+  if (pushDebounceTimer) {
+    clearTimeout(pushDebounceTimer);
+    pushDebounceTimer = null;
+  }
   isSyncRunning = true;
   lastAutoSyncMs = Date.now();
   try {
     const res = await syncWithSupabase(state);
     if (!res.skipped) {
-      if (res.pulledFromCloud || res.importedCount > 0) {
+      if (res.pulledFromCloud || res.importedCount > 0 || res.enrichedCount > 0 || res.balanceSynced) {
         state = res.state;
         currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
         saveState(state);
@@ -216,6 +229,18 @@ function handleAction(target) {
     activeTab = target.dataset.tab;
     render(true);
     window.scrollTo({ top: 0, behavior: 'instant' });
+  } else if (action === 'goto-category-history') {
+    const catId = target.dataset.catId || 'all';
+    activeTab = 'transactions';
+    txFilterType = 'expense';
+    txFilterCategory = (catId && catId !== '_rest') ? catId : 'all';
+    txSearchQuery = '';
+    render(true);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    const activeChip = mainEl.querySelector('.chip-row .chip.active');
+    if (activeChip && typeof activeChip.scrollIntoView === 'function') {
+      activeChip.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'center' });
+    }
   } else if (action === 'start-clean') {
     state = createEmptyState();
     currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
@@ -339,11 +364,14 @@ function activateChartItem(el) {
     const pctEl = ringChart.querySelector('[data-ring-readout="pct"]');
     const nameEl = ringChart.querySelector('[data-ring-readout="name"]');
     const amtEl = ringChart.querySelector('[data-ring-readout="amount"]');
-    const colorEl = ringChart.querySelector('[data-ring-readout="color"]');
+    const linkEl = ringChart.querySelector('[data-ring-link]');
     if (pctEl) pctEl.textContent = el.dataset.ringPct || '';
     if (nameEl) nameEl.textContent = el.dataset.ringName || '';
     if (amtEl) amtEl.textContent = el.dataset.ringAmount || '';
-    if (colorEl && el.dataset.ringColor) colorEl.style.background = el.dataset.ringColor;
+    if (linkEl && el.dataset.ringCatId) {
+      linkEl.dataset.catId = el.dataset.ringCatId;
+      linkEl.setAttribute('aria-label', `Открыть операции категории ${el.dataset.ringName || ''}`);
+    }
     return true;
   }
 
@@ -455,10 +483,13 @@ initPortraitLock();
 initSwipeRefresh({ onRefresh: refreshApp });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && isSyncConfigured() && Date.now() - lastAutoSyncMs > 5000) {
+  if (document.visibilityState === 'hidden') {
+    flushPendingPush();
+  } else if (document.visibilityState === 'visible' && isSyncConfigured() && Date.now() - lastAutoSyncMs > 5000) {
     runSync({ silent: true });
   }
 });
+window.addEventListener('pagehide', flushPendingPush);
 
 render(false);
 dismissAppSplash();

@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createEmptyState, normalizeState } from '../js/storage.js';
+import { createEmptyState, ensureMonthPlan, normalizeState } from '../js/storage.js';
+import { computeMonthMetrics } from '../js/finance.js';
 import { applyPendingSmsToState, cleanSmsNote, syncWithSupabase } from '../js/sync.js';
 
 describe('Supabase SMS import and two-way sync', () => {
@@ -185,5 +186,69 @@ describe('Supabase SMS import and two-way sync', () => {
     assert.ok(calls[0].url.endsWith('/rest/v1/rpc/finflow_pull'));
     assert.ok(calls[1].url.endsWith('/rest/v1/rpc/finflow_push'));
     assert.deepEqual(calls[1].payload.p_ack_sms_ids, ['uuid-sms-99']);
+  });
+
+  it('auto-reconciles Onyx currentBalance from Belarusbank card_balance even when prior uncaptured charges drifted balance higher', () => {
+    const state = createEmptyState();
+    state.settings.payday = 20;
+    const plan = ensureMonthPlan(state, '2026-12');
+    plan.liveBalance = true;
+    plan.balanceOffset = 900; // Drifted higher than real bank card
+
+    const res = applyPendingSmsToState(state, [
+      {
+        id: 'sms-bal-1',
+        sender: 'Belarusbank',
+        raw_text: 'KARTA #1234 OPLATA 25.00 BYN EVROOPT OSTATOK 742.50 BYN',
+        tx_type: 'expense',
+        amount: 25,
+        category_id: 'groceries',
+        note: 'EVROOPT',
+        card_balance: 742.5,
+        tx_date: '2026-12-28',
+        created_at: '2026-12-28T12:00:00.000Z'
+      }
+    ]);
+
+    assert.equal(res.importedCount, 1);
+    assert.equal(res.balanceSynced, true);
+    const m = computeMonthMetrics(state, '2026-12', new Date(2026, 11, 28));
+    assert.equal(m.currentBalance, 742.5);
+  });
+
+  it('keeps two genuine same-amount purchases 1 minute apart from the same source instead of dropping the second expense', () => {
+    const state = createEmptyState();
+    const res = applyPendingSmsToState(state, [
+      {
+        id: 'ticket-1',
+        sender: 'Belarusbank',
+        raw_text: 'OPLATA 1.00 BYN MINSKTRANS OSTATOK 100.00 BYN',
+        tx_type: 'expense',
+        amount: 1,
+        category_id: 'transport',
+        note: 'MINSKTRANS',
+        card_balance: 100,
+        tx_date: '2026-12-28',
+        created_at: '2026-12-28T08:00:00.000Z'
+      },
+      {
+        id: 'ticket-2',
+        sender: 'Belarusbank',
+        raw_text: 'OPLATA 1.00 BYN MINSKTRANS OSTATOK 99.00 BYN',
+        tx_type: 'expense',
+        amount: 1,
+        category_id: 'transport',
+        note: 'MINSKTRANS',
+        card_balance: 99,
+        tx_date: '2026-12-28',
+        created_at: '2026-12-28T08:01:00.000Z'
+      }
+    ]);
+
+    assert.equal(res.importedCount, 2);
+    assert.equal(state.transactions.length, 2);
+    assert.equal(res.balanceSynced, true);
+    const m = computeMonthMetrics(state, '2026-12', new Date(2026, 11, 28));
+    assert.equal(m.currentBalance, 99);
   });
 });

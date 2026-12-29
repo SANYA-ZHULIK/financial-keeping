@@ -211,11 +211,15 @@ begin
     return jsonb_build_object('ok', true, 'ignored', true, 'reason', 'otp_code');
   end if;
 
-  -- Determine transaction type (income vs expense, Latin & Cyrillic)
-  if v_upper ~ '(ZACHISL|ЗАЧИСЛ|POPOLN|ПОПОЛН|VOZVR|ВОЗВР|POSTUPL|ПОСТУПЛ|CREDIT|PRIHOD|ПРИХОД|OTMENA|ОТМЕНА|PEREVOD NA KART|ПЕРЕВОД НА КАРТ)' then
+  -- Determine transaction type (income vs expense, Latin & Cyrillic).
+  -- Check unmistakable income keywords first, then explicit debit keywords (so "OPLATA KREDITA"
+  -- or "OPLATA ... POPOLNENIE MTS" is never misclassified as income), then generic credit/top-up.
+  if v_upper ~ '(ZACHISL|ЗАЧИСЛ|VOZVR|ВОЗВР|OTMENA|ОТМЕНА|POSTUPL|ПОСТУПЛ|PRIHOD|ПРИХОД|PEREVOD NA KART|ПЕРЕВОД НА КАРТ|POPOLNENIE KART|ПОПОЛНЕНИЕ КАРТ)' then
     v_type := 'income';
   elsif v_upper ~ '(OPLATA|ОПЛАТ|SPISAN|СПИСАН|POKUPK|ПОКУПК|NALICHN|НАЛИЧН|VYDACHA|ВЫДАЧА|PEREVOD|ПЕРЕВОД|DEBIT|РАСХОД|СНЯТИЕ|SNYATIE|PLATEZH|ПЛАТЕЖ)' then
     v_type := 'expense';
+  elsif v_upper ~ '(POPOLN|ПОПОЛН|CREDIT)' then
+    v_type := 'income';
   end if;
 
   -- Extract card balance first (OSTATOK / DOSTUPNO / OST / BALANS)
@@ -224,10 +228,16 @@ begin
     v_balance := replace(regexp_replace(v_bal_match[1], '[[:space:]]+', '', 'g'), ',', '.')::numeric(12, 2);
   end if;
 
-  -- Extract operation amount (SUMMA / first amount followed by BYN; supports spaces in thousands)
-  v_amt_match := regexp_match(v_clean, '(?:SUMMA|СУММА|OPLATA|ОПЛАТА|SPISANIE|СПИСАНИЕ|ZACHISLENIE|ЗАЧИСЛЕНИЕ|POPOLNENIE|ПОПОЛНЕНИЕ)[:\s]*(?:BYN|BR)?\s*([0-9][0-9[:space:]]*(?:[.,][0-9]{1,2})?)\s*(?:BYN|BR|БР|Р\.?)?', 'i');
+  -- Extract operation amount (supports both "14,90 BYN" and Apple Pay "BYN 14,90", avoiding DD.MM.YYYY dates)
+  v_amt_match := regexp_match(v_clean, '(?:SUMMA|СУММА)[:\s]*(?:BYN|BR)?\s*([0-9][0-9[:space:]]*(?:[.,][0-9]{1,2})?)', 'i');
+  if v_amt_match is null then
+    v_amt_match := regexp_match(v_clean, '(?:OPLATA|ОПЛАТА|SPISANIE|СПИСАНИЕ|ZACHISLENIE|ЗАЧИСЛЕНИЕ|POPOLNENIE|ПОПОЛНЕНИЕ)[:\s]*(?:BYN|BR)?\s*([0-9][0-9[:space:]]*(?:[.,][0-9]{1,2})?)\s*(?:BYN|BR|БР|Р\.?)', 'i');
+  end if;
   if v_amt_match is null then
     v_amt_match := regexp_match(v_clean, '([0-9][0-9[:space:]]*(?:[.,][0-9]{1,2})?)\s*(?:BYN|BR)', 'i');
+  end if;
+  if v_amt_match is null then
+    v_amt_match := regexp_match(v_clean, '(?:BYN|BR)\s*([0-9][0-9[:space:]]*(?:[.,][0-9]{1,2})?)', 'i');
   end if;
   if v_amt_match is not null then
     v_amount := replace(regexp_replace(v_amt_match[1], '[[:space:]]+', '', 'g'), ',', '.')::numeric(12, 2);
@@ -279,7 +289,7 @@ begin
 
   -- Deduplicate:
   -- 1) Identical raw_text within 15 minutes
-  -- 2) Same amount + tx_type within 2 minutes (concurrent Apple Pay + SMS or shortcut double-fire)
+  -- 2) Same amount + tx_type within 25 seconds (accidental shortcut double-fire, preserves real repeat purchases)
   -- 3) Same amount + tx_type within 15 minutes across different sources (Apple Pay + delayed Bank SMS)
   --    or matching normalized merchant name
   select id, processed, category_id, note, card_balance, sender
@@ -292,14 +302,11 @@ begin
         v_amount is not null
         and amount = v_amount
         and tx_type = v_type
+        and not (card_balance is not null and v_balance is not null and card_balance <> v_balance)
         and (
-          created_at > now() - interval '2 minutes'
+          created_at > now() - interval '25 seconds'
           or sender <> v_sender
           or ((card_balance is null) <> (v_balance is null))
-          or (
-            length(v_norm_note) >= 4
-            and lower(regexp_replace(note, '[^a-zа-яё0-9]+', '', 'gi')) = v_norm_note
-          )
         )
       )
     )

@@ -576,8 +576,10 @@ export function openQuickSetupSheet(ctx) {
     const newPeriodKey = getCurrentPeriodKey(new Date(), pd);
     ctx.setCurrentMonthKey(newPeriodKey);
     const plan = ensureMonthPlan(state, newPeriodKey);
+    const metrics = computeMonthMetrics(state, newPeriodKey);
+    const netCashflow = metrics.actualIncome - metrics.paidFixedBills - metrics.actualSaved - metrics.actualExpense;
     plan.liveBalance = true;
-    plan.balanceOffset = bal;
+    plan.balanceOffset = Math.round((bal - netCashflow) * 100) / 100;
     plan.savingsTarget = save;
     state.isDemo = false;
 

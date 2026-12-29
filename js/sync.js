@@ -1,4 +1,5 @@
-import { formatDateISO, uid } from './storage.js';
+import { ensureMonthPlan, formatDateISO, normalizeState, uid } from './storage.js';
+import { computeMonthMetrics, getCurrentPeriodKey } from './finance.js';
 
 const SYNC_CFG_KEY = 'finflow_sync_cfg_v1';
 
@@ -111,7 +112,7 @@ export async function testIngestSms(cfg, text, sender = 'Belarusbank', fetchImpl
 
 const GENERIC_SMS_NOTES = new Set(['Оплата (Беларусбанк)', 'Зачисление (Беларусбанк)']);
 const CROSS_SOURCE_DEDUPE_MS = 15 * 60 * 1000;
-const SAME_SOURCE_DEDUPE_MS = 2 * 60 * 1000;
+const SAME_SOURCE_DEDUPE_MS = 25 * 1000;
 
 export function cleanSmsNote(rawNote, txType = 'expense') {
   let note = String(rawNote || '').trim();
@@ -150,6 +151,7 @@ function merchantsMatch(keyA, keyB) {
 function findDuplicateTransaction(transactions, incoming) {
   const inTs = incoming.smsCreatedAt ? Date.parse(incoming.smsCreatedAt) : NaN;
   const inKey = normalizeMerchantKey(incoming.note);
+  const inHasBal = Number.isFinite(incoming.cardBalance);
 
   for (let i = transactions.length - 1; i >= 0; i--) {
     const tx = transactions[i];
@@ -158,6 +160,12 @@ function findDuplicateTransaction(transactions, incoming) {
     if (tx.type !== incoming.type) continue;
     if (Math.abs((Number(tx.amount) || 0) - incoming.amount) >= 0.005) continue;
 
+    // Two bank SMS with different post-transaction balances are guaranteed distinct transactions
+    const exHasBal = Number.isFinite(tx.cardBalance);
+    if (inHasBal && exHasBal && Math.abs(tx.cardBalance - incoming.cardBalance) >= 0.005) {
+      continue;
+    }
+
     const exTs = tx.smsCreatedAt ? Date.parse(tx.smsCreatedAt) : NaN;
     const hasBothTs = Number.isFinite(inTs) && Number.isFinite(exTs);
     const diffMs = hasBothTs ? Math.abs(inTs - exTs) : NaN;
@@ -165,35 +173,67 @@ function findDuplicateTransaction(transactions, incoming) {
     const exKey = normalizeMerchantKey(tx.note);
     const sameMerchant = merchantsMatch(exKey, inKey);
     const differentSource = Boolean(tx.source && incoming.source && tx.source !== incoming.source);
+    const oneHasBalance = inHasBal !== exHasBal;
 
     if (hasBothTs) {
       if (diffMs <= SAME_SOURCE_DEDUPE_MS) return tx;
-      if (diffMs <= CROSS_SOURCE_DEDUPE_MS && (differentSource || sameMerchant)) return tx;
-    } else if (tx.date === incoming.date && (sameMerchant || (differentSource && (!exKey || !inKey)))) {
+      if (diffMs <= CROSS_SOURCE_DEDUPE_MS && (differentSource || oneHasBalance)) return tx;
+    } else if (tx.date === incoming.date && (differentSource || oneHasBalance) && (sameMerchant || !exKey || !inKey)) {
       return tx;
     }
   }
   return null;
 }
 
+function parseIsoDateLocal(isoDate) {
+  if (typeof isoDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  return new Date();
+}
+
 /**
- * Pure merge helper: imports pending bank SMS / Apple Pay items into `state` without duplicates.
- * Deduplicates both by smsId AND by Apple Pay + Belarusbank SMS pairs for the same card transaction.
- * Returns { importedCount, ackIds }.
+ * Pure merge helper: imports pending bank SMS / Apple Pay items into `state` without duplicates,
+ * enriches Apple Pay entries with MCC/merchant from delayed Belarusbank SMS, and automatically
+ * reconciles `balanceOffset` to match authoritative bank `card_balance` (OSTATOK / DOSTUPNO).
  */
 export function applyPendingSmsToState(state, pendingSms = []) {
   if (!Array.isArray(pendingSms) || pendingSms.length === 0) {
-    return { importedCount: 0, ackIds: [] };
+    return { importedCount: 0, enrichedCount: 0, balanceSynced: false, ackIds: [] };
   }
 
   const validCatIds = new Set((state.categories || []).map((c) => c.id));
   let importedCount = 0;
-  let enrichedAny = false;
+  let enrichedCount = 0;
+  let balanceSynced = false;
   const ackIds = [];
+
+  // Track the freshest authoritative bank card balance across this batch (including dup-enriching SMS)
+  let latestBankBalance = null; // { balance, txDate, ts }
 
   for (const sms of pendingSms) {
     if (!sms || !sms.id) continue;
     ackIds.push(sms.id);
+
+    const txDate = (typeof sms.tx_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sms.tx_date))
+      ? sms.tx_date
+      : formatDateISO(new Date());
+    const smsCreatedAt = typeof sms.created_at === 'string' && sms.created_at.trim()
+      ? sms.created_at.trim()
+      : undefined;
+    const smsTs = smsCreatedAt ? Date.parse(smsCreatedAt) : NaN;
+
+    const rawBal = sms.card_balance;
+    const parsedBal = (rawBal !== null && rawBal !== undefined && rawBal !== '') ? Number(rawBal) : NaN;
+    const cardBalance = (Number.isFinite(parsedBal) && parsedBal >= 0)
+      ? Math.round(parsedBal * 100) / 100
+      : undefined;
+    if (cardBalance !== undefined) {
+      if (!latestBankBalance || !Number.isFinite(latestBankBalance.ts) || !Number.isFinite(smsTs) || smsTs >= latestBankBalance.ts) {
+        latestBankBalance = { balance: cardBalance, txDate, ts: smsTs };
+      }
+    }
 
     const amt = Math.round((Number(sms.amount) || 0) * 100) / 100;
     if (amt <= 0) continue;
@@ -201,14 +241,8 @@ export function applyPendingSmsToState(state, pendingSms = []) {
     const txType = sms.tx_type === 'income' ? 'income' : 'expense';
     const defaultCat = txType === 'income' ? 'other_inc' : 'other';
     const catId = validCatIds.has(sms.category_id) ? sms.category_id : defaultCat;
-    const txDate = (typeof sms.tx_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sms.tx_date))
-      ? sms.tx_date
-      : formatDateISO(new Date());
     const source = detectSmsSource(sms);
     const cleanNote = cleanSmsNote(sms.note, txType);
-    const smsCreatedAt = typeof sms.created_at === 'string' && sms.created_at.trim()
-      ? sms.created_at.trim()
-      : undefined;
 
     const incoming = {
       smsId: sms.id,
@@ -218,21 +252,28 @@ export function applyPendingSmsToState(state, pendingSms = []) {
       categoryId: catId,
       date: txDate,
       note: cleanNote,
-      smsCreatedAt
+      smsCreatedAt,
+      cardBalance
     };
 
     const dup = findDuplicateTransaction(state.transactions, incoming);
     if (dup) {
       // Enrich an existing Apple Pay entry when the richer Belarusbank SMS arrives second
       if (source === 'belarusbank_sms') {
+        let didEnrich = false;
         if ((dup.categoryId === 'other' || dup.categoryId === 'other_inc') && catId !== defaultCat) {
           dup.categoryId = catId;
-          enrichedAny = true;
+          didEnrich = true;
         }
         if (GENERIC_SMS_NOTES.has(dup.note) && !GENERIC_SMS_NOTES.has(cleanNote)) {
           dup.note = cleanNote;
-          enrichedAny = true;
+          didEnrich = true;
         }
+        if (cardBalance !== undefined && dup.cardBalance === undefined) {
+          dup.cardBalance = cardBalance;
+          didEnrich = true;
+        }
+        if (didEnrich) enrichedCount += 1;
       }
       continue;
     }
@@ -246,39 +287,69 @@ export function applyPendingSmsToState(state, pendingSms = []) {
       categoryId: catId,
       date: txDate,
       note: cleanNote,
-      ...(smsCreatedAt ? { smsCreatedAt } : {})
+      ...(smsCreatedAt ? { smsCreatedAt } : {}),
+      ...(cardBalance !== undefined ? { cardBalance } : {})
     });
 
     importedCount += 1;
   }
 
-  if (importedCount > 0 || enrichedAny) {
+  // Reconcile Onyx live balance against the bank's authoritative OSTATOK/DOSTUPNO figure
+  if (latestBankBalance) {
+    const periodKey = getCurrentPeriodKey(parseIsoDateLocal(latestBankBalance.txDate), state.settings?.payday);
+    const plan = ensureMonthPlan(state, periodKey);
+    const metrics = computeMonthMetrics(state, periodKey, parseIsoDateLocal(latestBankBalance.txDate));
+
+    // If any transactions occurred strictly AFTER this bank SMS (e.g. a newer Apple Pay tap whose
+    // bank SMS hasn't arrived yet), adjust the target balance for those newer entries.
+    let targetBalance = latestBankBalance.balance;
+    if (Number.isFinite(latestBankBalance.ts)) {
+      for (const tx of metrics.monthTxs) {
+        const txTs = tx.smsCreatedAt ? Date.parse(tx.smsCreatedAt) : NaN;
+        if (Number.isFinite(txTs) && txTs > latestBankBalance.ts + 60 * 1000) {
+          if (tx.type === 'expense' || tx.type === 'saving') targetBalance -= Number(tx.amount) || 0;
+          else if (tx.type === 'income') targetBalance += Number(tx.amount) || 0;
+        }
+      }
+    }
+    targetBalance = Math.round(targetBalance * 100) / 100;
+
+    const netCashflow = metrics.actualIncome - metrics.paidFixedBills - metrics.actualSaved - metrics.actualExpense;
+    const nextOffset = Math.round((targetBalance - netCashflow) * 100) / 100;
+    if (!plan.liveBalance || Math.abs((Number(plan.balanceOffset) || 0) - nextOffset) >= 0.01) {
+      plan.liveBalance = true;
+      plan.balanceOffset = nextOffset;
+      balanceSynced = true;
+    }
+  }
+
+  if (importedCount > 0 || enrichedCount > 0 || balanceSynced) {
     state.isDemo = false;
     state.updatedAt = new Date().toISOString();
   }
 
-  return { importedCount, ackIds };
+  return { importedCount, enrichedCount, balanceSynced, ackIds };
 }
 
 /**
  * Full two-way sync:
  * 1. Pulls cloud state + pending bank SMS from Supabase.
  * 2. Resolves state freshness (cloud vs local) without overwriting newer local edits.
- * 3. Imports pending SMS transactions cleanly without duplicates.
+ * 3. Imports pending SMS transactions cleanly without duplicates and reconciles bank card_balance.
  * 4. Pushes merged state and acknowledges processed SMS IDs.
  */
 export async function syncWithSupabase(localState, cfg = loadSyncConfig(), fetchImpl = globalThis.fetch) {
   if (!isSyncConfigured(cfg)) {
-    return { skipped: true, state: localState, importedCount: 0, pulledFromCloud: false };
+    return { skipped: true, state: localState, importedCount: 0, enrichedCount: 0, balanceSynced: false, pulledFromCloud: false };
   }
 
   const pullRes = await callSupabaseRpc(cfg, 'finflow_pull', {}, fetchImpl);
   const cloudState = pullRes?.state && typeof pullRes.state === 'object' && Array.isArray(pullRes.state.transactions)
-    ? pullRes.state
+    ? normalizeState(pullRes.state)
     : null;
   const pendingSms = Array.isArray(pullRes?.pending_sms) ? pullRes.pending_sms : [];
 
-  let workingState = localState;
+  let workingState = structuredClone(localState);
   let pulledFromCloud = false;
   let needsPush = false;
 
@@ -299,8 +370,8 @@ export async function syncWithSupabase(localState, cfg = loadSyncConfig(), fetch
     needsPush = true;
   }
 
-  const { importedCount, ackIds } = applyPendingSmsToState(workingState, pendingSms);
-  if (ackIds.length > 0) {
+  const { importedCount, enrichedCount, balanceSynced, ackIds } = applyPendingSmsToState(workingState, pendingSms);
+  if (ackIds.length > 0 || importedCount > 0 || enrichedCount > 0 || balanceSynced) {
     needsPush = true;
   }
 
@@ -321,6 +392,8 @@ export async function syncWithSupabase(localState, cfg = loadSyncConfig(), fetch
     skipped: false,
     state: workingState,
     importedCount,
+    enrichedCount,
+    balanceSynced,
     pulledFromCloud,
     syncedAt
   };

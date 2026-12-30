@@ -1,6 +1,7 @@
-import { ensureMonthPlan, uid } from '../storage.js';
+import { uid } from '../storage.js';
 import {
   computeMonthMetrics,
+  ensurePeriodPlan,
   formatMoney,
   formatMonthTitle,
   getCurrentPeriodKey,
@@ -15,7 +16,7 @@ import { closeSheet, getSheetBody, openSheet, showToast, updateSheetContent } fr
 export function openSavingsPlanSheet(ctx) {
   const state = ctx.getState();
   const currentMonthKey = ctx.getCurrentMonthKey();
-  const plan = ensureMonthPlan(state, currentMonthKey);
+  const plan = ensurePeriodPlan(state, currentMonthKey);
   const metrics = computeMonthMetrics(state, currentMonthKey);
   const salaryBase = plan.plannedIncome > 0 ? plan.plannedIncome : metrics.incomeBase;
   const maxSlider = Math.max(2000, Math.round((salaryBase > 0 ? salaryBase * 0.6 : 2000) / 10) * 10);
@@ -92,10 +93,11 @@ export function openSavingsPlanSheet(ctx) {
     yearlyEl.textContent = formatMoney(save * 12);
 
     // Exact live daily allowance preview from currentBalance (or planned income if balance is 0)
-    const remSave = Math.max(0, save - metrics.actualSaved);
-    const baseBal = metrics.currentBalance > 0 ? metrics.currentBalance : inc;
-    const freeNow = Math.max(0, baseBal - remSave - metrics.unpaidFixedBills);
-    const denom = metrics.mode === 'current' ? Math.max(1, metrics.daysRemaining) : metrics.totalDays;
+    const liveMetrics = computeMonthMetrics(ctx.getState(), ctx.getCurrentMonthKey());
+    const remSave = Math.max(0, save - liveMetrics.actualSaved);
+    const baseBal = liveMetrics.currentBalance > 0 ? liveMetrics.currentBalance : inc;
+    const freeNow = Math.max(0, baseBal - remSave - liveMetrics.unpaidFixedBills);
+    const denom = liveMetrics.mode === 'current' ? Math.max(1, liveMetrics.daysRemaining) : liveMetrics.totalDays;
     dailyEl.textContent = `${formatMoney(freeNow / denom)}/день`;
 
     sheetBody.querySelectorAll('[data-sp-pct]').forEach((chip) => {
@@ -135,9 +137,11 @@ export function openSavingsPlanSheet(ctx) {
     e.preventDefault();
     const inc = Math.max(0, parseAmountValue(incInput.value) || 0);
     const save = Math.max(0, parseAmountValue(amtInput.value) || 0);
-    if (inc > 0) plan.plannedIncome = inc;
-    plan.savingsTarget = save;
-    state.isDemo = false;
+    const freshState = ctx.getState();
+    const freshPlan = ensurePeriodPlan(freshState, ctx.getCurrentMonthKey());
+    if (inc > 0) freshPlan.plannedIncome = inc;
+    freshPlan.savingsTarget = save;
+    freshState.isDemo = false;
     closeSheet();
     showToast(`План копилки: ${formatMoney(save)}/мес`);
     ctx.persistAndRender();
@@ -146,12 +150,11 @@ export function openSavingsPlanSheet(ctx) {
 
 // 2. Stable Already-Saved Stash Sheet ("Уже отложено в копилку")
 export function openStashSheet(ctx) {
-  const state = ctx.getState();
-  const metrics = computeMonthMetrics(state, ctx.getCurrentMonthKey());
   const sheetBody = getSheetBody();
   let mode = 'add'; // 'add' | 'set'
 
   function buildHtml() {
+    const metrics = computeMonthMetrics(ctx.getState(), ctx.getCurrentMonthKey());
     const breakdownHtml = metrics.goalsSavedTotal > 0
       ? `<span style="font-size:12px; color:var(--text-secondary);">В целях: <strong class="num">${formatMoney(metrics.goalsSavedTotal)}</strong> · Без цели: <strong class="num">${formatMoney(metrics.unallocatedStash)}</strong></span>`
       : '';
@@ -207,19 +210,21 @@ export function openStashSheet(ctx) {
       const val = parseAmountValue(document.getElementById('stash-amount').value);
       if (Number.isNaN(val) || val < 0) return;
 
+      const freshState = ctx.getState();
+      const freshMetrics = computeMonthMetrics(freshState, ctx.getCurrentMonthKey());
       if (mode === 'add') {
         if (val <= 0) return;
-        state.stashSaved = Math.round(((Number(state.stashSaved) || 0) + val) * 100) / 100;
+        freshState.stashSaved = Math.round(((Number(freshState.stashSaved) || 0) + val) * 100) / 100;
         showToast(`В копилку добавлено ${formatMoney(val)}`);
       } else {
-        if (val < metrics.goalsSavedTotal) {
-          showToast(`В целях уже ${formatMoney(metrics.goalsSavedTotal)} — измените суммы целей в «Плане»`);
+        if (val < freshMetrics.goalsSavedTotal) {
+          showToast(`В целях уже ${formatMoney(freshMetrics.goalsSavedTotal)} — измените суммы целей в «Плане»`);
           return;
         }
-        state.stashSaved = Math.round((val - metrics.goalsSavedTotal) * 100) / 100;
+        freshState.stashSaved = Math.round((val - freshMetrics.goalsSavedTotal) * 100) / 100;
         showToast(`Копилка обновлена: ${formatMoney(val)}`);
       }
-      state.isDemo = false;
+      freshState.isDemo = false;
       closeSheet();
       ctx.persistAndRender();
     });
@@ -233,7 +238,7 @@ export function openStashSheet(ctx) {
 export function openMonthCoreSheet(ctx) {
   const state = ctx.getState();
   const currentMonthKey = ctx.getCurrentMonthKey();
-  const plan = ensureMonthPlan(state, currentMonthKey);
+  const plan = ensurePeriodPlan(state, currentMonthKey);
   const sheetBody = getSheetBody();
 
   openSheet(formatMonthTitle(currentMonthKey, state.settings.payday), `
@@ -269,9 +274,11 @@ export function openMonthCoreSheet(ctx) {
 
   document.getElementById('core-plan-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    plan.plannedIncome = Math.max(0, parseAmountValue(document.getElementById('plan-income').value) || 0);
-    plan.savingsTarget = Math.max(0, parseAmountValue(document.getElementById('plan-savings').value) || 0);
-    state.isDemo = false;
+    const freshState = ctx.getState();
+    const freshPlan = ensurePeriodPlan(freshState, ctx.getCurrentMonthKey());
+    freshPlan.plannedIncome = Math.max(0, parseAmountValue(document.getElementById('plan-income').value) || 0);
+    freshPlan.savingsTarget = Math.max(0, parseAmountValue(document.getElementById('plan-savings').value) || 0);
+    freshState.isDemo = false;
     closeSheet();
     showToast('План обновлён');
     ctx.persistAndRender();
@@ -280,8 +287,6 @@ export function openMonthCoreSheet(ctx) {
 
 // 4. Fixed Bill Sheet
 export function openBillSheet(ctx, bill = null) {
-  const state = ctx.getState();
-  const plan = ensureMonthPlan(state, ctx.getCurrentMonthKey());
   const isEdit = Boolean(bill);
 
   openSheet(isEdit ? 'Платёж' : 'Обязательный платёж', `
@@ -312,16 +317,21 @@ export function openBillSheet(ctx, bill = null) {
     const day = Math.max(1, Math.min(31, parseInt(document.getElementById('bill-day').value, 10) || 1));
     if (!name || Number.isNaN(amount) || amount <= 0) return;
 
+    const freshState = ctx.getState();
+    const freshPlan = ensurePeriodPlan(freshState, ctx.getCurrentMonthKey());
     if (isEdit) {
-      bill.name = name;
-      bill.amount = amount;
-      bill.day = day;
+      const liveBill = freshPlan.fixedBills.find((b) => b.id === bill.id);
+      if (liveBill) {
+        liveBill.name = name;
+        liveBill.amount = amount;
+        liveBill.day = day;
+      }
       showToast('Обновлено');
     } else {
-      plan.fixedBills.push({ id: uid('bill'), name, amount, day, paid: false });
+      freshPlan.fixedBills.push({ id: uid('bill'), name, amount, day, paid: false });
       showToast('Платёж добавлен');
     }
-    state.isDemo = false;
+    freshState.isDemo = false;
     closeSheet();
     ctx.persistAndRender();
   });
@@ -329,7 +339,9 @@ export function openBillSheet(ctx, bill = null) {
   const delBtn = document.getElementById('btn-del-bill');
   if (delBtn && isEdit) {
     delBtn.addEventListener('click', () => {
-      plan.fixedBills = plan.fixedBills.filter((b) => b.id !== bill.id);
+      const freshState = ctx.getState();
+      const freshPlan = ensurePeriodPlan(freshState, ctx.getCurrentMonthKey());
+      freshPlan.fixedBills = freshPlan.fixedBills.filter((b) => b.id !== bill.id);
       closeSheet();
       showToast('Удалено');
       ctx.persistAndRender();
@@ -339,10 +351,10 @@ export function openBillSheet(ctx, bill = null) {
 
 // 5. Category Limit Sheet
 export function openCategoryLimitSheet(ctx, catId) {
-  const state = ctx.getState();
-  const cat = getCategoryById(state, catId);
-  const plan = ensureMonthPlan(state, ctx.getCurrentMonthKey());
-  const currentLimit = plan.categoryLimits[catId] || '';
+  const initState = ctx.getState();
+  const cat = getCategoryById(initState, catId);
+  const initPlan = ensurePeriodPlan(initState, ctx.getCurrentMonthKey());
+  const currentLimit = initPlan.categoryLimits[catId] || '';
 
   openSheet(`Лимит — ${cat.name}`, `
     <form id="cat-limit-form" style="display:flex; flex-direction:column; gap:14px;">
@@ -358,7 +370,9 @@ export function openCategoryLimitSheet(ctx, catId) {
   document.getElementById('cat-limit-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const val = Math.max(0, parseAmountValue(document.getElementById('cat-limit-val').value) || 0);
-    plan.categoryLimits[catId] = val;
+    const freshState = ctx.getState();
+    const freshPlan = ensurePeriodPlan(freshState, ctx.getCurrentMonthKey());
+    freshPlan.categoryLimits[catId] = val;
     closeSheet();
     showToast('Лимит сохранён');
     ctx.persistAndRender();
@@ -367,7 +381,6 @@ export function openCategoryLimitSheet(ctx, catId) {
 
 // 6. Savings Goal Sheet
 export function openGoalSheet(ctx, goal = null) {
-  const state = ctx.getState();
   const isEdit = Boolean(goal);
 
   openSheet(isEdit ? 'Цель накоплений' : 'Новая цель', `
@@ -398,16 +411,20 @@ export function openGoalSheet(ctx, goal = null) {
     const saved = Math.max(0, parseAmountValue(document.getElementById('goal-saved').value) || 0);
     if (!name || Number.isNaN(target) || target <= 0) return;
 
+    const freshState = ctx.getState();
     if (isEdit) {
-      goal.name = name;
-      goal.target = target;
-      goal.saved = saved;
+      const liveGoal = freshState.goals.find((g) => g.id === goal.id);
+      if (liveGoal) {
+        liveGoal.name = name;
+        liveGoal.target = target;
+        liveGoal.saved = saved;
+      }
       showToast('Обновлено');
     } else {
-      state.goals.push({ id: uid('goal'), name, target, saved });
+      freshState.goals.push({ id: uid('goal'), name, target, saved });
       showToast('Цель создана');
     }
-    state.isDemo = false;
+    freshState.isDemo = false;
     closeSheet();
     ctx.persistAndRender();
   });
@@ -415,11 +432,13 @@ export function openGoalSheet(ctx, goal = null) {
   const delBtn = document.getElementById('btn-del-goal');
   if (delBtn && isEdit) {
     delBtn.addEventListener('click', () => {
-      const preserved = Math.max(0, Number(goal.saved) || 0);
+      const freshState = ctx.getState();
+      const liveGoal = freshState.goals.find((g) => g.id === goal.id) || goal;
+      const preserved = Math.max(0, Number(liveGoal.saved) || 0);
       if (preserved > 0) {
-        state.stashSaved = Math.round(((Number(state.stashSaved) || 0) + preserved) * 100) / 100;
+        freshState.stashSaved = Math.round(((Number(freshState.stashSaved) || 0) + preserved) * 100) / 100;
       }
-      state.goals = state.goals.filter((g) => g.id !== goal.id);
+      freshState.goals = freshState.goals.filter((g) => g.id !== goal.id);
       closeSheet();
       showToast(preserved > 0 ? 'Цель удалена, накопления перенесены в копилку' : 'Удалено');
       ctx.persistAndRender();
@@ -429,9 +448,9 @@ export function openGoalSheet(ctx, goal = null) {
 
 // 7. Payday Selector Sheet ("День зарплаты")
 export function openPaydaySheet(ctx) {
-  const state = ctx.getState();
+  const initState = ctx.getState();
   const sheetBody = getSheetBody();
-  const currentPd = normalizePayday(state.settings.payday);
+  const currentPd = normalizePayday(initState.settings.payday);
   const presets = [
     { day: 1, label: '1-е (месяц)' },
     { day: 5, label: '5-е' },
@@ -506,8 +525,25 @@ export function openPaydaySheet(ctx) {
   document.getElementById('payday-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const pd = normalizePayday(pdInput.value);
-    state.settings.payday = pd;
-    ctx.setCurrentMonthKey(getCurrentPeriodKey(new Date(), pd));
+    const freshState = ctx.getState();
+    const now = new Date();
+    const prevKey = getCurrentPeriodKey(now, freshState.settings.payday);
+    const prevPlan = freshState.months[prevKey];
+    const wasLive = Boolean(prevPlan?.liveBalance);
+    const prevBalance = computeMonthMetrics(freshState, prevKey, now).currentBalance;
+
+    freshState.settings.payday = pd;
+    const newPeriodKey = getCurrentPeriodKey(now, pd);
+    ctx.setCurrentMonthKey(newPeriodKey);
+
+    if (wasLive) {
+      const newPlan = ensurePeriodPlan(freshState, newPeriodKey, now);
+      const newMetrics = computeMonthMetrics(freshState, newPeriodKey, now);
+      const newNetCashflow = newMetrics.actualIncome - newMetrics.actualSaved - newMetrics.actualExpense;
+      newPlan.liveBalance = true;
+      newPlan.balanceOffset = Math.round((prevBalance - newNetCashflow) * 100) / 100;
+    }
+
     closeSheet();
     showToast(pd === 1 ? 'Расчёт по календарному месяцу' : `Цикл от ЗП: с ${pd}-го числа`);
     ctx.persistAndRender();
@@ -516,9 +552,9 @@ export function openPaydaySheet(ctx) {
 
 // 8. Quick 15-Second Setup Sheet (when starting from scratch)
 export function openQuickSetupSheet(ctx) {
-  const state = ctx.getState();
+  const initState = ctx.getState();
   const sheetBody = getSheetBody();
-  const pdCurrent = normalizePayday(state.settings.payday);
+  const pdCurrent = normalizePayday(initState.settings.payday);
 
   openSheet('Быстрая настройка', `
     <form id="quick-setup-form" style="display:flex; flex-direction:column; gap:14px;">
@@ -572,16 +608,18 @@ export function openQuickSetupSheet(ctx) {
     const save = Math.max(0, parseAmountValue(document.getElementById('qs-save').value) || 0);
     if (Number.isNaN(bal) || bal < 0) return;
 
-    state.settings.payday = pd;
+    const freshState = ctx.getState();
+    freshState.settings.payday = pd;
     const newPeriodKey = getCurrentPeriodKey(new Date(), pd);
     ctx.setCurrentMonthKey(newPeriodKey);
-    const plan = ensureMonthPlan(state, newPeriodKey);
-    const metrics = computeMonthMetrics(state, newPeriodKey);
-    const netCashflow = metrics.actualIncome - metrics.paidFixedBills - metrics.actualSaved - metrics.actualExpense;
+    const plan = ensurePeriodPlan(freshState, newPeriodKey);
+    const metrics = computeMonthMetrics(freshState, newPeriodKey);
+    const netCashflow = metrics.actualIncome - metrics.actualSaved - metrics.actualExpense;
     plan.liveBalance = true;
     plan.balanceOffset = Math.round((bal - netCashflow) * 100) / 100;
+    plan.lastManualSyncAt = new Date().toISOString();
     plan.savingsTarget = save;
-    state.isDemo = false;
+    freshState.isDemo = false;
 
     closeSheet();
     showToast('Готово! Дневной лимит рассчитан');

@@ -2,13 +2,13 @@ import {
   CURRENCY,
   createDemoState,
   createEmptyState,
-  ensureMonthPlan,
   exportStateJSON,
   formatDateISO,
   uid
 } from '../storage.js';
 import {
   computeMonthMetrics,
+  ensurePeriodPlan,
   formatMoney,
   formatNumber,
   getCurrentPeriodKey,
@@ -35,10 +35,10 @@ function adjustSavingTarget(state, goalId, delta) {
 
 // 1. Instant Balance Sync Sheet ("Обновить баланс" — silent balance offset, zero fake transactions)
 export function openSyncBalanceSheet(ctx) {
-  const state = ctx.getState();
-  const periodKey = ctx.getCurrentMonthKey();
-  const metrics = computeMonthMetrics(state, periodKey);
-  const currentBal = metrics.currentBalance;
+  const initState = ctx.getState();
+  const initPeriodKey = ctx.getCurrentMonthKey();
+  const initMetrics = computeMonthMetrics(initState, initPeriodKey);
+  const currentBal = initMetrics.currentBalance;
 
   openSheet('Обновить баланс', `
     <form id="sync-balance-form" style="display:flex; flex-direction:column; gap:14px;">
@@ -76,7 +76,8 @@ export function openSyncBalanceSheet(ctx) {
     }
     const target = parseAmountValue(raw);
     if (Number.isNaN(target)) return;
-    const diff = Math.round((target - currentBal) * 100) / 100;
+    const latestBal = computeMonthMetrics(ctx.getState(), ctx.getCurrentMonthKey()).currentBalance;
+    const diff = Math.round((target - latestBal) * 100) / 100;
 
     if (Math.abs(diff) < 0.01) {
       previewBox.className = 'balance-diff-box';
@@ -97,19 +98,24 @@ export function openSyncBalanceSheet(ctx) {
     const target = parseAmountValue(inputEl.value);
     if (Number.isNaN(target)) return;
 
-    const diff = Math.round((target - currentBal) * 100) / 100;
-    if (Math.abs(diff) < 0.01) {
+    const freshState = ctx.getState();
+    const periodKey = ctx.getCurrentMonthKey();
+    const plan = ensurePeriodPlan(freshState, periodKey);
+    const freshMetrics = computeMonthMetrics(freshState, periodKey);
+    const diff = Math.round((target - freshMetrics.currentBalance) * 100) / 100;
+
+    if (Math.abs(diff) < 0.01 && plan.liveBalance) {
       closeSheet();
       showToast('Баланс уже актуален');
       return;
     }
 
-    const plan = ensureMonthPlan(state, periodKey);
-    const netCashflow = metrics.actualIncome - metrics.paidFixedBills - metrics.actualSaved - metrics.actualExpense;
+    const netCashflow = freshMetrics.actualIncome - freshMetrics.actualSaved - freshMetrics.actualExpense;
     plan.liveBalance = true;
     plan.balanceOffset = Math.round((target - netCashflow) * 100) / 100;
+    plan.lastManualSyncAt = new Date().toISOString();
 
-    state.isDemo = false;
+    freshState.isDemo = false;
     closeSheet();
     showToast(`Баланс обновлён: ${formatMoney(target)}`);
     ctx.persistAndRender();
@@ -129,16 +135,18 @@ function formatFullDate(isoDate) {
 }
 
 function formatSourceLabel(tx) {
-  if (tx.source === 'apple_pay') return 'Apple Pay (авто)';
-  if (tx.source === 'belarusbank_sms') return 'Беларусбанк (авто)';
+  const cardSuffix = tx.cardLast4 ? ` · #${tx.cardLast4}` : '';
+  if (tx.source === 'apple_pay') return `Apple Pay (авто)${cardSuffix}`;
+  if (tx.source === 'belagroprombank_sms') return `Белагропромбанк${cardSuffix}`;
+  if (tx.source === 'belarusbank_sms') return `Беларусбанк${cardSuffix}`;
   if (tx.isAdjustment) return 'Сверка баланса';
   return 'Вручную';
 }
 
 export function openTxDetailsSheet(ctx, tx) {
-  const state = ctx.getState();
-  const cat = getCategoryById(state, tx.categoryId);
-  const goal = tx.goalId ? state.goals.find((g) => g.id === tx.goalId) : null;
+  const initState = ctx.getState();
+  const cat = getCategoryById(initState, tx.categoryId);
+  const goal = tx.goalId ? initState.goals.find((g) => g.id === tx.goalId) : null;
 
   const typeLabel = tx.type === 'income' ? 'Доход' : tx.type === 'saving' ? 'В копилку' : 'Расход';
   const prefix = tx.type === 'income' ? '+' : tx.type === 'saving' ? '' : '−';
@@ -200,10 +208,12 @@ export function openTxDetailsSheet(ctx, tx) {
         bindEvents();
         return;
       }
-      if (tx.type === 'saving') {
-        adjustSavingTarget(state, tx.goalId, -Number(tx.amount));
+      const freshState = ctx.getState();
+      const liveTx = freshState.transactions.find((x) => x.id === tx.id) || tx;
+      if (liveTx.type === 'saving') {
+        adjustSavingTarget(freshState, liveTx.goalId, -Number(liveTx.amount));
       }
-      state.transactions = state.transactions.filter((x) => x.id !== tx.id);
+      freshState.transactions = freshState.transactions.filter((x) => x.id !== tx.id);
       closeSheet();
       showToast('Операция удалена');
       ctx.persistAndRender();
@@ -324,34 +334,39 @@ export function openTxSheet(ctx, { type = 'expense', tx = null } = {}) {
       const goalId = activeType === 'saving' && goalEl && goalEl.value ? goalEl.value : undefined;
       if (Number.isNaN(amount) || amount <= 0) return;
 
+      const freshState = ctx.getState();
       if (isEdit) {
-        if (tx.type === 'saving') {
-          adjustSavingTarget(state, tx.goalId, -Number(tx.amount));
-        }
-        tx.type = activeType;
-        tx.amount = amount;
-        tx.categoryId = activeType === 'saving' ? 'saving' : selectedCatId;
-        tx.goalId = goalId;
-        tx.date = date;
-        tx.note = note;
-        if (tx.type === 'saving') {
-          adjustSavingTarget(state, tx.goalId, amount);
+        const liveTx = freshState.transactions.find((x) => x.id === tx.id);
+        if (liveTx) {
+          if (liveTx.type === 'saving') {
+            adjustSavingTarget(freshState, liveTx.goalId, -Number(liveTx.amount));
+          }
+          liveTx.type = activeType;
+          liveTx.amount = amount;
+          liveTx.categoryId = activeType === 'saving' ? 'saving' : selectedCatId;
+          liveTx.goalId = goalId;
+          liveTx.date = date;
+          liveTx.note = note;
+          if (liveTx.type === 'saving') {
+            adjustSavingTarget(freshState, liveTx.goalId, amount);
+          }
         }
         showToast('Сохранено');
       } else {
-        state.transactions.push({
+        freshState.transactions.push({
           id: uid('tx'),
           type: activeType,
           amount,
           categoryId: activeType === 'saving' ? 'saving' : selectedCatId,
           goalId,
           date,
-          note
+          note,
+          createdAt: new Date().toISOString()
         });
         if (activeType === 'saving') {
-          adjustSavingTarget(state, goalId, amount);
+          adjustSavingTarget(freshState, goalId, amount);
         }
-        state.isDemo = false;
+        freshState.isDemo = false;
         showToast(activeType === 'saving' ? 'Отложено в копилку' : 'Добавлено');
       }
 
@@ -362,10 +377,12 @@ export function openTxSheet(ctx, { type = 'expense', tx = null } = {}) {
     const delBtn = document.getElementById('btn-delete-tx');
     if (delBtn && isEdit) {
       delBtn.addEventListener('click', () => {
-        if (tx.type === 'saving') {
-          adjustSavingTarget(state, tx.goalId, -Number(tx.amount));
+        const freshState = ctx.getState();
+        const liveTx = freshState.transactions.find((x) => x.id === tx.id) || tx;
+        if (liveTx.type === 'saving') {
+          adjustSavingTarget(freshState, liveTx.goalId, -Number(liveTx.amount));
         }
-        state.transactions = state.transactions.filter((x) => x.id !== tx.id);
+        freshState.transactions = freshState.transactions.filter((x) => x.id !== tx.id);
         closeSheet();
         showToast('Удалено');
         ctx.persistAndRender();

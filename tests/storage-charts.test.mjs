@@ -52,15 +52,19 @@ describe('Storage normalization and JSON import validation', () => {
     assert.equal(normalized.settings.payday, 1);
   });
 
-  it('preserves balanceOffset, liveBalance, updatedAt, and SMS transaction metadata on reload', () => {
+  it('preserves balanceOffset, liveBalance, cardBalances, updatedAt, and SMS transaction metadata on reload', () => {
     const normalized = normalizeState({
       version: 4,
       updatedAt: '2026-12-27T18:00:00.000Z',
+      cardBalances: {
+        '7614': { balance: 0.59, opAt: '2026-12-30T07:43:48.000Z', updatedAt: '2026-12-30T07:44:00.000Z' }
+      },
       months: {
         '2026-12': {
           plannedIncome: 2500,
           balanceOffset: -420.5,
           liveBalance: true,
+          lastManualSyncAt: '2026-12-27T17:00:00.000Z',
           savingsTarget: 500,
           fixedBills: [],
           categoryLimits: {}
@@ -74,18 +78,28 @@ describe('Storage normalization and JSON import validation', () => {
           categoryId: 'groceries',
           date: '2026-12-27',
           note: 'Shop',
+          createdAt: '2026-12-27T15:09:00.000Z',
           smsId: 'uuid-1',
           source: 'apple_pay',
-          smsCreatedAt: '2026-12-27T15:10:00.000Z'
+          smsCreatedAt: '2026-12-27T15:10:00.000Z',
+          opAt: '2026-12-27T15:10:05.000Z',
+          cardLast4: '7614',
+          cardBalance: 0.59
         }
       ]
     });
     assert.equal(normalized.updatedAt, '2026-12-27T18:00:00.000Z');
+    assert.equal(normalized.cardBalances['7614'].balance, 0.59);
+    assert.equal(normalized.cardBalances['7614'].opAt, '2026-12-30T07:43:48.000Z');
     assert.equal(normalized.months['2026-12'].balanceOffset, -420.5);
     assert.equal(normalized.months['2026-12'].liveBalance, true);
+    assert.equal(normalized.months['2026-12'].lastManualSyncAt, '2026-12-27T17:00:00.000Z');
     assert.equal(normalized.transactions[0].smsId, 'uuid-1');
     assert.equal(normalized.transactions[0].source, 'apple_pay');
     assert.equal(normalized.transactions[0].smsCreatedAt, '2026-12-27T15:10:00.000Z');
+    assert.equal(normalized.transactions[0].opAt, '2026-12-27T15:10:05.000Z');
+    assert.equal(normalized.transactions[0].cardLast4, '7614');
+    assert.equal(normalized.transactions[0].createdAt, '2026-12-27T15:09:00.000Z');
   });
 });
 

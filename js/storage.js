@@ -64,6 +64,7 @@ export function createEmptyState() {
     goals: [
       { id: 'goal_cushion', name: 'Подушка безопасности', target: 10000, saved: 0 }
     ],
+    cardBalances: {},
     months: {},
     transactions: []
   };
@@ -94,6 +95,7 @@ export function createDemoState(now = new Date()) {
       { id: 'goal_cushion', name: 'Подушка безопасности', target: 10000, saved: 2250 },
       { id: 'goal_trip', name: 'Отпуск', target: 4500, saved: 1400 }
     ],
+    cardBalances: {},
     months: {
       [monthKey]: {
         plannedIncome: 3400,
@@ -164,6 +166,23 @@ function sanitizeGoals(goals) {
     }));
 }
 
+function sanitizeCardBalances(rawCards) {
+  if (!isPlainObject(rawCards)) return {};
+  const result = {};
+  for (const [key, entry] of Object.entries(rawCards)) {
+    const cleanKey = String(key || '').trim();
+    if (!cleanKey || !isPlainObject(entry)) continue;
+    const bal = Number(entry.balance);
+    if (!Number.isFinite(bal)) continue;
+    result[cleanKey] = {
+      balance: Math.round(bal * 100) / 100,
+      ...(typeof entry.opAt === 'string' && entry.opAt.trim() ? { opAt: entry.opAt.trim() } : {}),
+      ...(typeof entry.updatedAt === 'string' && entry.updatedAt.trim() ? { updatedAt: entry.updatedAt.trim() } : {})
+    };
+  }
+  return result;
+}
+
 function sanitizeTransactions(txs) {
   if (!Array.isArray(txs)) return [];
   const validTypes = new Set(['expense', 'income', 'saving']);
@@ -178,10 +197,13 @@ function sanitizeTransactions(txs) {
       date: tx.date,
       note: typeof tx.note === 'string' ? tx.note : '',
       ...(tx.isAdjustment ? { isAdjustment: true } : {}),
+      ...(typeof tx.createdAt === 'string' && tx.createdAt.trim() ? { createdAt: tx.createdAt.trim() } : {}),
       ...(typeof tx.smsId === 'string' && tx.smsId.trim() ? { smsId: tx.smsId.trim() } : {}),
       ...(typeof tx.source === 'string' && tx.source.trim() ? { source: tx.source.trim() } : {}),
       ...(typeof tx.smsCreatedAt === 'string' && tx.smsCreatedAt.trim() ? { smsCreatedAt: tx.smsCreatedAt.trim() } : {}),
-      ...(Number.isFinite(Number(tx.cardBalance)) && Number(tx.cardBalance) >= 0 ? { cardBalance: Math.round(Number(tx.cardBalance) * 100) / 100 } : {})
+      ...(typeof tx.opAt === 'string' && tx.opAt.trim() ? { opAt: tx.opAt.trim() } : {}),
+      ...(typeof tx.cardLast4 === 'string' && /^\d{4}$/.test(tx.cardLast4.trim()) ? { cardLast4: tx.cardLast4.trim() } : {}),
+      ...(tx.cardBalance !== null && tx.cardBalance !== undefined && tx.cardBalance !== '' && Number.isFinite(Number(tx.cardBalance)) ? { cardBalance: Math.round(Number(tx.cardBalance) * 100) / 100 } : {})
     }));
 }
 
@@ -218,6 +240,7 @@ function sanitizeMonths(months) {
       plannedIncome: Math.max(0, Math.round((Number(plan.plannedIncome) || 0) * 100) / 100),
       balanceOffset,
       ...(plan.liveBalance ? { liveBalance: true } : {}),
+      ...(typeof plan.lastManualSyncAt === 'string' && plan.lastManualSyncAt.trim() ? { lastManualSyncAt: plan.lastManualSyncAt.trim() } : {}),
       savingsTarget: Math.max(0, Math.round((Number(plan.savingsTarget) || 0) * 100) / 100),
       fixedBills,
       categoryLimits
@@ -263,6 +286,7 @@ export function normalizeState(rawData, { forceNonDemo = false } = {}) {
     },
     categories: sanitizeCategories(rawData.categories),
     goals,
+    cardBalances: sanitizeCardBalances(rawData.cardBalances),
     months: sanitizeMonths(rawData.months),
     transactions
   };

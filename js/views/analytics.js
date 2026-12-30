@@ -8,9 +8,10 @@ export function renderAnalyticsTab(m, analyticsMode, trendScope = 'days') {
   const mainVal = isForecast ? m.projectedEndBalance : m.flexibleRemaining;
   const mainLabel = isForecast ? 'Прогноз свободного остатка' : 'Свободный остаток';
 
+  const isLive = Boolean(m.plan?.liveBalance);
   const totalOut = isForecast
-    ? (m.projectedMonthExpense + m.totalFixedBills)
-    : (m.actualExpense + m.totalFixedBills);
+    ? (m.projectedMonthExpense + (isLive ? m.unpaidFixedBills : m.totalFixedBills))
+    : (isLive ? m.actualExpense : (m.actualExpense + m.totalFixedBills));
   const savedVal = isForecast ? Math.max(0, m.projectedTotalSavings) : m.actualSaved;
   const ratioTotal = m.incomeBase + totalOut + savedVal;
   const incShare = ratioTotal > 0 ? Math.round((m.incomeBase / ratioTotal) * 100) : 0;

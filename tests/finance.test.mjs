@@ -5,6 +5,7 @@ import {
   billCycleOrder,
   build503020Limits,
   computeMonthMetrics,
+  ensurePeriodPlan,
   getCurrentPeriodKey,
   getPeriodBounds,
   resolvePaydayDate
@@ -340,6 +341,57 @@ describe('computeMonthMetrics financial logic', () => {
     const afterSurplus = computeMonthMetrics(state, pk, now);
     assert.equal(afterSurplus.dailyAllowance, 12);
     assert.equal(afterSurplus.safeTodayLeft, 12);
+  });
+
+  it('carries over ending liveBalance into a new active period instead of resetting to 0 or plannedIncome', () => {
+    const state = createEmptyState();
+    state.settings.payday = 1;
+    state.months['2026-12'] = {
+      plannedIncome: 3000,
+      balanceOffset: 650,
+      liveBalance: true,
+      savingsTarget: 400,
+      fixedBills: [{ id: 'b1', name: 'Интернет', amount: 50, day: 10, paid: true }],
+      categoryLimits: {}
+    };
+    state.transactions.push({ id: 't1', type: 'expense', amount: 150, categoryId: 'groceries', date: '2026-12-20' });
+
+    // Dec ends at 500 BYN -> rolling into Jan 2027 carries over 500 BYN seamlessly!
+    const janNow = new Date(2027, 0, 2);
+    const janPlan = ensurePeriodPlan(state, '2027-01', janNow);
+    assert.equal(janPlan.liveBalance, true);
+    assert.equal(janPlan.balanceOffset, 500);
+    assert.equal(computeMonthMetrics(state, '2027-01', janNow).currentBalance, 500);
+
+    // Peeking into future Feb 2027 does NOT prematurely snapshot Jan's mid-month balance
+    const febPlan = ensurePeriodPlan(state, '2027-02', janNow);
+    assert.equal(Boolean(febPlan.liveBalance), false);
+    assert.equal(febPlan.balanceOffset, 0);
+  });
+
+  it('does not double-subtract fixed bills from currentBalance when marking a bill paid in liveBalance mode', () => {
+    const state = createEmptyState();
+    const now = new Date(2026, 11, 20);
+    state.months['2026-12'] = {
+      plannedIncome: 2000,
+      balanceOffset: 1000,
+      liveBalance: true,
+      savingsTarget: 0,
+      fixedBills: [{ id: 'b_a1', name: 'Связь', amount: 55, day: 20, paid: false }],
+      categoryLimits: {}
+    };
+
+    // Card SMS records the 55 BYN payment -> balance drops 1000 -> 945, bill still unpaid reserves another 55
+    state.transactions.push({ id: 'tx_a1', type: 'expense', amount: 55, categoryId: 'home', date: '2026-12-20', note: 'A1.BY' });
+    const beforeTick = computeMonthMetrics(state, '2026-12', now);
+    assert.equal(beforeTick.currentBalance, 945);
+    assert.equal(beforeTick.freeToSpendNow, 890);
+
+    // User ticks "Оплачено" -> currentBalance STAYS 945 (no double-deduction!), reservation releases so freeToSpendNow = 945!
+    state.months['2026-12'].fixedBills[0].paid = true;
+    const afterTick = computeMonthMetrics(state, '2026-12', now);
+    assert.equal(afterTick.currentBalance, 945);
+    assert.equal(afterTick.freeToSpendNow, 945);
   });
 
   it('builds 50/30/20 limits rounded to 10 BYN', () => {

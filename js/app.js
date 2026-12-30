@@ -1,6 +1,5 @@
 import {
   createEmptyState,
-  ensureMonthPlan,
   loadState,
   parseImportedJSON,
   saveState
@@ -8,6 +7,7 @@ import {
 import {
   build503020Limits,
   computeMonthMetrics,
+  ensurePeriodPlan,
   formatMonthTitle,
   getCurrentPeriodKey,
   shiftMonthKey
@@ -36,7 +36,9 @@ import {
   openTxSheet
 } from './sheets/transaction-sheets.js';
 import {
+  applyPendingSmsToState,
   isSyncConfigured,
+  loadSyncConfig,
   pushStateToSupabase,
   syncWithSupabase
 } from './sync.js';
@@ -73,6 +75,8 @@ function applyTheme() {
 
 let pushDebounceTimer = null;
 let isSyncRunning = false;
+let pendingPushAfterSync = false;
+let stateRevision = 0;
 let lastAutoSyncMs = 0;
 
 function pluralizeOps(n) {
@@ -84,11 +88,14 @@ function pluralizeOps(n) {
 }
 
 function flushPendingPush() {
-  if (!pushDebounceTimer) return;
-  clearTimeout(pushDebounceTimer);
-  pushDebounceTimer = null;
+  if (!pushDebounceTimer && !pendingPushAfterSync) return;
+  if (pushDebounceTimer) {
+    clearTimeout(pushDebounceTimer);
+    pushDebounceTimer = null;
+  }
+  pendingPushAfterSync = false;
   if (!isSyncConfigured() || state.isDemo) return;
-  pushStateToSupabase(state).catch(() => {});
+  pushStateToSupabase(state, loadSyncConfig(), globalThis.fetch, { keepalive: true }).catch(() => {});
 }
 
 function scheduleCloudPush() {
@@ -96,6 +103,10 @@ function scheduleCloudPush() {
   clearTimeout(pushDebounceTimer);
   pushDebounceTimer = setTimeout(() => {
     pushDebounceTimer = null;
+    if (isSyncRunning) {
+      pendingPushAfterSync = true;
+      return;
+    }
     pushStateToSupabase(state).catch(() => {});
   }, 500);
 }
@@ -108,18 +119,36 @@ async function runSync({ silent = true, forceToast = false, suppressToast = fals
   }
   isSyncRunning = true;
   lastAutoSyncMs = Date.now();
+
+  let revAtMerge = stateRevision;
+  const paydayBefore = state.settings.payday;
   try {
-    const res = await syncWithSupabase(state);
+    const res = await syncWithSupabase(state, loadSyncConfig(), globalThis.fetch, {
+      getLatestLocalState: () => {
+        revAtMerge = stateRevision;
+        return state;
+      }
+    });
     if (!res.skipped) {
-      if (res.pulledFromCloud || res.importedCount > 0 || res.enrichedCount > 0 || res.balanceSynced) {
+      if (stateRevision !== revAtMerge) {
+        // User edited local state while finflow_push was in flight — preserve local edits and re-apply only pulled SMS
+        if (Array.isArray(res.pendingSms) && res.pendingSms.length > 0) {
+          applyPendingSmsToState(state, res.pendingSms);
+          saveState(state);
+          render(false);
+        }
+        pendingPushAfterSync = true;
+      } else if (res.pulledFromCloud || res.importedCount > 0 || res.enrichedCount > 0 || res.balanceSynced) {
         state = res.state;
-        currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
+        if (state.settings.payday !== paydayBefore) {
+          currentMonthKey = getCurrentPeriodKey(new Date(), state.settings.payday);
+        }
         saveState(state);
         render(false);
       }
       if (!suppressToast) {
         if (res.importedCount > 0) {
-          showToast(`Беларусбанк: +${pluralizeOps(res.importedCount)}`);
+          showToast(`Банк: +${pluralizeOps(res.importedCount)}`);
         } else if (forceToast) {
           showToast('Синхронизировано');
         }
@@ -129,10 +158,15 @@ async function runSync({ silent = true, forceToast = false, suppressToast = fals
     if (!silent && !suppressToast) showToast(err.message || 'Ошибка синхронизации');
   } finally {
     isSyncRunning = false;
+    if (pendingPushAfterSync) {
+      pendingPushAfterSync = false;
+      scheduleCloudPush();
+    }
   }
 }
 
 function persistAndRender() {
+  stateRevision += 1;
   state.updatedAt = new Date().toISOString();
   saveState(state);
   render(false);
@@ -151,7 +185,7 @@ const appCtx = {
 
 function render(animate = false) {
   applyTheme();
-  ensureMonthPlan(state, currentMonthKey);
+  ensurePeriodPlan(state, currentMonthKey);
 
   const tabTitle = TAB_TITLES[activeTab] || '';
   if (tabTitle) {
@@ -251,7 +285,7 @@ function handleAction(target) {
     const tx = state.transactions.find((t) => t.id === target.dataset.id);
     if (tx) openTxDetailsSheet(appCtx, tx);
   } else if (action === 'toggle-bill') {
-    const plan = ensureMonthPlan(state, currentMonthKey);
+    const plan = ensurePeriodPlan(state, currentMonthKey);
     const bill = plan.fixedBills.find((b) => b.id === target.dataset.id);
     if (bill) {
       bill.paid = !bill.paid;
@@ -261,7 +295,7 @@ function handleAction(target) {
   } else if (action === 'add-bill') {
     openBillSheet(appCtx);
   } else if (action === 'edit-bill') {
-    const plan = ensureMonthPlan(state, currentMonthKey);
+    const plan = ensurePeriodPlan(state, currentMonthKey);
     const bill = plan.fixedBills.find((b) => b.id === target.dataset.id);
     if (bill) openBillSheet(appCtx, bill);
   } else if (action === 'edit-month-core') {
@@ -269,7 +303,7 @@ function handleAction(target) {
   } else if (action === 'edit-cat-limit') {
     openCategoryLimitSheet(appCtx, target.dataset.id);
   } else if (action === 'apply-preset') {
-    const plan = ensureMonthPlan(state, currentMonthKey);
+    const plan = ensurePeriodPlan(state, currentMonthKey);
     if (!plan.plannedIncome || plan.plannedIncome <= 0) {
       showToast('Сначала укажите доход');
       openSavingsPlanSheet(appCtx);

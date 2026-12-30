@@ -137,9 +137,9 @@ export function openSupabaseSheet(ctx) {
         try {
           const res = await testIngestSms(loadSyncConfig(), text, 'Belarusbank');
           if (res?.ignored) {
-            showToast('SMS проигнорирована (код подтверждения)');
+            showToast(res.reason === 'declined_op' ? 'SMS проигнорирована (отказ по операции)' : 'SMS проигнорирована (код подтверждения)');
           } else if (res?.duplicate) {
-            showToast('Такая SMS уже была за последние 2 мин');
+            showToast('Такая SMS уже обработана недавно');
           } else if (!res?.amount) {
             showToast('Не удалось найти сумму в BYN в этой SMS');
           } else {

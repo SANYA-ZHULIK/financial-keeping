@@ -280,7 +280,15 @@ button, input, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   margin-bottom: 12px;
+}
+
+.section-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .section-title {
@@ -288,6 +296,16 @@ button, input, select {
   font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
+  min-width: 0;
+}
+
+.section-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .text-action {
@@ -299,6 +317,8 @@ button, input, select {
   padding: 4px 0;
   cursor: pointer;
   opacity: 0.78;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .text-action:active { opacity: 1; }
@@ -308,6 +328,7 @@ button, input, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   font-size: 13px;
   color: var(--text-secondary);
 }
@@ -532,6 +553,8 @@ button, input, select {
   font-size: 14.5px;
   font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
+  text-align: right;
 }
 
 .row-amount.income { color: var(--lime); }
@@ -573,17 +596,24 @@ button, input, select {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 
 .limit-name {
   font-size: 14.5px;
   font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .limit-nums {
   font-size: 13px;
   color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-align: right;
 }
 
 .limit-nums strong {
@@ -1203,27 +1233,25 @@ button, input, select {
 }
 
 .cf-expand-btn {
-  margin-top: 10px;
+  margin-top: 6px;
   width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 9px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg-surface-2);
+  gap: 5px;
+  padding: 8px 4px 2px;
+  border: none;
+  background: transparent;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+  transition: color 0.15s ease, opacity 0.15s ease;
 }
 
 .cf-expand-btn:active {
-  transform: scale(0.985);
   color: var(--text-primary);
-  border-color: var(--border-strong);
+  opacity: 0.72;
 }
 
 .cf-expand-chevron {
@@ -1843,14 +1871,14 @@ input[type="date"].input {
 .formula-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .formula-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   font-size: 14px;
   color: var(--text-secondary);
 }
@@ -1863,18 +1891,58 @@ input[type="date"].input {
   opacity: 0.7;
 }
 
-.formula-row strong {
+.formula-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.formula-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.formula-row strong,
+.formula-val {
   color: var(--text-primary);
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-align: right;
 }
 
 .formula-row.is-total {
-  padding-top: 12px;
+  padding-top: 13px;
   margin-top: 2px;
   border-top: 1px solid var(--divider);
   font-size: 15px;
   color: var(--text-primary);
   font-weight: 600;
+}
+
+.formula-total-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.formula-total-val {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.formula-foot {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid var(--divider);
 }
 
 .hero-formula-hint {

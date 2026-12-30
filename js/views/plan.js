@@ -5,12 +5,21 @@ import { renderCategoryLimitRow } from './shared.js';
 
 export function renderPlanTab(state, m) {
   const paydaySub = m.payday > 1
-    ? `Следующая ЗП ${m.bounds.nextPaydayLabel}${m.bounds.nextShiftedFromWeekend ? ' (перенос с выходного на пт)' : ''}`
+    ? `Следующая ЗП ${m.bounds.nextPaydayLabel}${m.bounds.nextShiftedFromWeekend ? ' · перенос на пт' : ''}`
     : 'Календарный месяц (с 1-го числа)';
 
   const perDayText = m.mode === 'current'
-    ? `${formatMoney(Math.max(0, m.freeToSpendNow / Math.max(1, m.daysRemaining)))} / день на ${m.daysRemaining} дн.`
-    : `${formatMoney(Math.max(0, m.freeToSpendNow / m.totalDays))} / день на ${m.totalDays} дн.`;
+    ? `${formatMoney(Math.max(0, m.freeToSpendNow / Math.max(1, m.daysRemaining)))}/день · ${m.daysRemaining} дн.`
+    : `${formatMoney(Math.max(0, m.freeToSpendNow / m.totalDays))}/день · ${m.totalDays} дн.`;
+
+  const paidBillsCount = m.fixedBills.filter((b) => b.paid).length;
+  const billsSub = m.fixedBills.length > 0
+    ? `${formatMoney(m.totalFixedBills)} · оплачено ${paidBillsCount} из ${m.fixedBills.length}`
+    : '';
+
+  const goalsSub = m.totalSavingsStash > 0
+    ? `В копилке ${formatMoney(m.totalSavingsStash)}`
+    : '';
 
   return `
     <!-- Transparent Budget Equation Card (Exact to the kopeck) -->
@@ -22,29 +31,36 @@ export function renderPlanTab(state, m) {
 
       <div class="formula-list">
         <div class="formula-row clickable" role="button" tabindex="0" data-action="sync-balance">
-          <span>Текущий баланс</span>
-          <strong class="num">${formatMoney(m.currentBalance)}</strong>
+          <div class="formula-label">
+            <span>Текущий баланс</span>
+          </div>
+          <strong class="formula-val num">${formatMoney(m.currentBalance)}</strong>
         </div>
         <div class="formula-row clickable" role="button" tabindex="0" data-action="open-savings-plan">
-          <span>− Осталось отложить (план ${formatMoney(m.savingsTarget)})</span>
-          <strong class="num" style="color:var(--amber);">${m.remainingToSave > 0 ? `−${formatMoney(m.remainingToSave)}` : `0 ${CURRENCY}`}</strong>
+          <div class="formula-label">
+            <span>Осталось отложить</span>
+            ${m.savingsTarget > 0 ? `<span class="formula-sub num">План ${formatMoney(m.savingsTarget)}</span>` : ''}
+          </div>
+          <strong class="formula-val num" style="color:var(--amber);">${m.remainingToSave > 0 ? `−${formatMoney(m.remainingToSave)}` : `0 ${CURRENCY}`}</strong>
         </div>
         <div class="formula-row">
-          <span>− Неоплаченные платежи</span>
-          <strong class="num">${m.unpaidFixedBills > 0 ? `−${formatMoney(m.unpaidFixedBills)}` : `0 ${CURRENCY}`}</strong>
+          <div class="formula-label">
+            <span>Неоплаченные платежи</span>
+          </div>
+          <strong class="formula-val num">${m.unpaidFixedBills > 0 ? `−${formatMoney(m.unpaidFixedBills)}` : `0 ${CURRENCY}`}</strong>
         </div>
         <div class="formula-row is-total">
-          <div>
-            <div>Свободно на жизнь</div>
-            <div style="font-size:12px; font-weight:400; color:var(--text-secondary); margin-top:2px;">${perDayText}</div>
+          <div class="formula-label">
+            <span class="formula-total-title">Свободно на жизнь</span>
+            <span class="formula-sub num">${perDayText}</span>
           </div>
-          <span class="num" style="font-size:18px; color:${m.freeToSpendNow < 0 ? 'var(--coral)' : 'var(--text-primary)'};">
+          <span class="formula-val formula-total-val num" style="color:${m.freeToSpendNow < 0 ? 'var(--coral)' : 'var(--text-primary)'};">
             ${formatMoney(m.freeToSpendNow)}
           </span>
         </div>
       </div>
 
-      <div style="font-size:12px; color:var(--text-muted); margin-top:12px; padding-top:10px; border-top:1px solid var(--divider);">
+      <div class="formula-foot">
         ${esc(paydaySub)}
       </div>
     </section>
@@ -52,7 +68,10 @@ export function renderPlanTab(state, m) {
     <!-- Fixed Bills -->
     <section class="surface surface-tight">
       <div class="section-header">
-        <h2 class="section-title">Обязательные платежи (${formatMoney(m.totalFixedBills)})</h2>
+        <div class="section-heading">
+          <h2 class="section-title">Обязательные платежи</h2>
+          ${billsSub ? `<span class="section-sub num">${billsSub}</span>` : ''}
+        </div>
         <button class="text-action" data-action="add-bill">+ Добавить</button>
       </div>
       ${m.fixedBills.length === 0 ? `
@@ -91,7 +110,10 @@ export function renderPlanTab(state, m) {
     <!-- Savings Goals -->
     <section class="surface surface-tight">
       <div class="section-header">
-        <h2 class="section-title">Цели накоплений (${formatMoney(m.totalSavingsStash)})</h2>
+        <div class="section-heading">
+          <h2 class="section-title">Цели накоплений</h2>
+          ${goalsSub ? `<span class="section-sub num">${goalsSub}</span>` : ''}
+        </div>
         <button class="text-action" data-action="add-goal">+ Цель</button>
       </div>
       ${state.goals.length === 0 ? `

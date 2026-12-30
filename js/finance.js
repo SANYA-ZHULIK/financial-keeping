@@ -413,6 +413,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
         catTotals.set(key, prev);
       } else {
         rawItems.push({
+          id: tx.id,
           title: (tx.note && tx.note.trim()) || cat.name,
           subtitle: cat.name,
           color: cat.color,
@@ -431,7 +432,6 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     if (groupByCategory) {
       breakdown = [...catTotals.values()]
         .sort((a, b) => b.amount - a.amount)
-        .slice(0, 4)
         .map((item) => {
           const base = item.type === 'expense' ? expense : income;
           const pct = base > 0 ? Math.round((item.amount / base) * 100) : 0;
@@ -444,7 +444,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
           };
         });
     } else {
-      breakdown = rawItems.sort((a, b) => b.amount - a.amount).slice(0, 4);
+      breakdown = rawItems.sort((a, b) => b.amount - a.amount);
     }
 
     return {

@@ -775,12 +775,6 @@ button, input, select {
   color: var(--text-primary);
 }
 
-.pie-active-pct {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
 .pie-active-chevron {
   color: var(--text-muted);
   flex-shrink: 0;
@@ -1162,6 +1156,11 @@ button, input, select {
   color: var(--text-secondary);
 }
 
+.cf-breakdown-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
 .cf-breakdown-list {
   display: flex;
   flex-direction: column;
@@ -1176,6 +1175,15 @@ button, input, select {
   border-bottom: 1px solid var(--divider);
 }
 
+.cf-breakdown-row.is-clickable {
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+
+.cf-breakdown-row.is-clickable:active {
+  opacity: 0.65;
+}
+
 .cf-breakdown-row:first-child {
   padding-top: 2px;
 }
@@ -1183,6 +1191,48 @@ button, input, select {
 .cf-breakdown-row:last-child {
   padding-bottom: 0;
   border-bottom: none;
+}
+
+.cf-breakdown-wrap:not(.is-expanded) .cf-breakdown-extra {
+  display: none;
+}
+
+.cf-breakdown-wrap.has-more:not(.is-expanded) .cf-breakdown-row:nth-child(4) {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.cf-expand-btn {
+  margin-top: 10px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.cf-expand-btn:active {
+  transform: scale(0.985);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.cf-expand-chevron {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  flex-shrink: 0;
+}
+
+.cf-breakdown-wrap.is-expanded .cf-expand-chevron {
+  transform: rotate(180deg);
 }
 
 .cf-breakdown-left {

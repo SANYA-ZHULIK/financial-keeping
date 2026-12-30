@@ -131,11 +131,12 @@ describe('Charts security and edge cases', () => {
     assert.ok(html.includes('data-ring-pct="1%"'), 'Displayed percentage must stay real 1%');
     assert.ok(html.includes('28%'));
     assert.ok(!html.includes('pie-active-dot'), 'Analytics banner must not render colored dot');
+    assert.ok(!html.includes('pie-active-pct'), 'Analytics banner must not duplicate percentage');
     assert.ok(html.includes('data-action="goto-category-history"'), 'Analytics banner must link to category history');
     assert.ok(html.includes('data-cat-id="groceries"'), 'Default banner link must target top category');
   });
 
-  it('renders dual-line cashflow curves with expense/income labels, KPIs, breakdown, and escapes inputs', () => {
+  it('renders dual-line cashflow curves with expense/income labels, KPIs, expandable breakdown, and escapes inputs', () => {
     const emptyHtml = renderCashflowCurves({ expenses: [0, 0], incomes: [0, 0], labels: ['А', 'Б'] });
     assert.ok(emptyHtml.includes('empty-state'));
 
@@ -148,11 +149,18 @@ describe('Charts security and edge cases', () => {
           expense: 186,
           income: 143,
           net: -43,
-          expenseCount: 6,
-          incomeCount: 2,
-          daysCount: 31,
-          avgExpensePerDay: 6,
-          breakdown: [{ title: 'Продукты', subtitle: '60% · 3 оп.', color: '#8ED1FC', amount: 112, type: 'expense' }]
+          expenseCount: 5,
+          incomeCount: 1,
+          daysCount: 1,
+          avgExpensePerDay: 186,
+          breakdown: [
+            { id: 't1', title: 'Продукты', subtitle: 'Продукты', color: '#8ED1FC', amount: 112, type: 'expense' },
+            { id: 't2', title: 'Кафе', subtitle: 'Кафе', color: '#FFA94D', amount: 30, type: 'expense' },
+            { id: 't3', title: 'Такси', subtitle: 'Транспорт', color: '#818CF8', amount: 22, type: 'expense' },
+            { id: 't4', title: 'Аптека', subtitle: 'Здоровье', color: '#7BD88F', amount: 12, type: 'expense' },
+            { id: 't5', title: 'Кофе', subtitle: 'Кафе', color: '#FFA94D', amount: 6, type: 'expense' },
+            { id: 't6', title: 'Возврат', subtitle: 'Прочее', color: '#4ADE80', amount: 143, type: 'income' }
+          ]
         },
         { label: 'АПР', fullLabel: 'Апрель', expense: 92, income: 142, net: 50, expenseCount: 2, incomeCount: 1, daysCount: 30, avgExpensePerDay: 3.07, breakdown: [] }
       ],
@@ -167,6 +175,10 @@ describe('Charts security and edge cases', () => {
     assert.ok(html.includes('cf-kpi-grid'));
     assert.ok(html.includes('Продукты'));
     assert.ok(html.includes('data-cf-pane="1"'));
+    assert.ok(html.includes('data-action="cf-toggle-expand"'), 'Must render expand toggle when >4 operations');
+    assert.ok(html.includes('Показать все (6)'), 'Expand toggle must show exact total operations count');
+    assert.ok(html.includes('cf-breakdown-extra'), 'Items past index 3 must be marked expandable');
+    assert.ok(html.includes('data-action="edit-tx" data-id="t6"'), 'All daily operations must be included and clickable');
   });
 
   it('escapes axis labels and sanitizes stroke color in renderSplineWave', () => {

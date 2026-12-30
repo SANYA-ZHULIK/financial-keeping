@@ -300,6 +300,18 @@ function handleAction(target) {
   } else if (action === 'analytics-trend-scope') {
     analyticsTrendScope = target.dataset.val;
     render(false);
+  } else if (action === 'cf-toggle-expand') {
+    const wrap = target.closest('[data-cf-breakdown]');
+    if (wrap) {
+      const expanded = wrap.classList.toggle('is-expanded');
+      target.setAttribute('aria-expanded', String(expanded));
+      const labelEl = target.querySelector('.cf-expand-label');
+      if (labelEl) {
+        labelEl.textContent = expanded
+          ? 'Свернуть'
+          : `Показать все (${target.dataset.total || ''})`;
+      }
+    }
   }
 }
 

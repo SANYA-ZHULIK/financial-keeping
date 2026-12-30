@@ -268,7 +268,6 @@ export function renderSegmentedRing(categoryStats, totalExpense) {
         </div>
         <div class="pie-active-right num">
           <span class="pie-active-amt" data-ring-readout="amount">${topMoney}</span>
-          <span class="pie-active-pct" data-ring-readout="pct">${topPct}%</span>
           <svg class="pie-active-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
         </div>
       </button>
@@ -478,26 +477,48 @@ export function renderCashflowCurves({ series = null, expenses = [], incomes = [
       ? `<span class="cf-pane-avg num">≈ ${formatMoney(item.avgExpensePerDay)}/день</span>`
       : `<span class="cf-pane-avg">BYN</span>`;
 
-    const breakdownHtml = item.breakdown.length > 0
+    const visibleLimit = 4;
+    const totalItems = item.breakdown.length;
+    const hasMore = totalItems > visibleLimit;
+
+    const breakdownHtml = totalItems > 0
       ? `
-        <div class="cf-breakdown-list">
-          ${item.breakdown.map((b) => {
-            const safeColor = sanitizeColor(b.color);
-            const prefix = b.type === 'income' ? '+' : '−';
-            const amtClass = b.type === 'income' ? 'is-income' : 'is-expense';
-            return `
-              <div class="cf-breakdown-row">
-                <div class="cf-breakdown-left">
-                  <span class="cf-breakdown-bar" style="background:${safeColor}"></span>
-                  <div class="cf-breakdown-text">
-                    <span class="cf-breakdown-title">${esc(b.title)}</span>
-                    ${b.subtitle ? `<span class="cf-breakdown-sub">${esc(b.subtitle)}</span>` : ''}
+        <div class="cf-breakdown-wrap ${hasMore ? 'has-more' : ''}" data-cf-breakdown="1">
+          <div class="cf-breakdown-list">
+            ${item.breakdown.map((b, bIdx) => {
+              const safeColor = sanitizeColor(b.color);
+              const prefix = b.type === 'income' ? '+' : '−';
+              const amtClass = b.type === 'income' ? 'is-income' : 'is-expense';
+              const extraClass = bIdx >= visibleLimit ? 'cf-breakdown-extra' : '';
+              const txAttrs = b.id
+                ? `data-action="edit-tx" data-id="${esc(b.id)}" role="button" tabindex="0"`
+                : '';
+              return `
+                <div class="cf-breakdown-row ${extraClass} ${b.id ? 'is-clickable' : ''}" ${txAttrs}>
+                  <div class="cf-breakdown-left">
+                    <span class="cf-breakdown-bar" style="background:${safeColor}"></span>
+                    <div class="cf-breakdown-text">
+                      <span class="cf-breakdown-title">${esc(b.title)}</span>
+                      ${b.subtitle ? `<span class="cf-breakdown-sub">${esc(b.subtitle)}</span>` : ''}
+                    </div>
                   </div>
+                  <span class="cf-breakdown-amt ${amtClass} num">${prefix}${formatMoney(b.amount)}</span>
                 </div>
-                <span class="cf-breakdown-amt ${amtClass} num">${prefix}${formatMoney(b.amount)}</span>
-              </div>
-            `;
-          }).join('')}
+              `;
+            }).join('')}
+          </div>
+          ${hasMore ? `
+            <button
+              type="button"
+              class="cf-expand-btn"
+              data-action="cf-toggle-expand"
+              data-total="${totalItems}"
+              aria-expanded="false"
+            >
+              <span class="cf-expand-label">Показать все (${totalItems})</span>
+              <svg class="cf-expand-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+          ` : ''}
         </div>
       `
       : `<div class="cf-breakdown-empty">Нет операций за этот отрезок</div>`;

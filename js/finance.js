@@ -246,6 +246,7 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
   let actualSaved = 0;
   let spentToday = 0;
   let spentBeforeToday = 0;
+  let todayOffsetCredits = 0;
 
   const spentByCategory = {};
   const spentByDay = Array(totalDays).fill(0);
@@ -256,7 +257,12 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
     if (tx.type === 'income') {
       if (tx.isAdjustment) adjustmentIncome += amt;
       else if (tx.categoryId === 'salary') salaryIncome += amt;
-      else extraIncome += amt;
+      else {
+        extraIncome += amt;
+        if (mode === 'current' && tx.date === todayISO) {
+          todayOffsetCredits += amt;
+        }
+      }
 
       const [ty, tm, td] = tx.date.split('-').map(Number);
       const dayIdx = diffDays(bounds.startDate, makeLocalDate(ty, tm, td));
@@ -328,9 +334,13 @@ export function computeMonthMetrics(state, periodKey, nowDate = new Date()) {
   let safeTodayLeft = 0;
 
   if (mode === 'current') {
-    const enteringToday = freeToSpendNow + spentToday;
+    // Same-day refunds, cancelled payments, and card reimbursements offset today's spending 1:1
+    // so cancelling a 30 BYN charge immediately clears the −30 BYN daily overspend, while any
+    // surplus above today's spending is still spread evenly across remaining days until payday.
+    const effectiveSpentToday = Math.max(0, Math.round((spentToday - todayOffsetCredits) * 100) / 100);
+    const enteringToday = freeToSpendNow + effectiveSpentToday;
     dailyAllowance = enteringToday / Math.max(1, daysRemaining);
-    safeTodayLeft = dailyAllowance - spentToday;
+    safeTodayLeft = dailyAllowance - effectiveSpentToday;
   } else if (mode === 'future') {
     dailyAllowance = freeToSpendNow / totalDays;
     safeTodayLeft = dailyAllowance;

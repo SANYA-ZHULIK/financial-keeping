@@ -281,6 +281,67 @@ describe('computeMonthMetrics financial logic', () => {
     assert.equal(Math.round((planAfter.safeTodayLeft - planBefore.safeTodayLeft) * 100) / 100, 10);
   });
 
+  it('clears daily overspend 1:1 when a same-day payment is cancelled/refunded and spreads surplus credits across remaining days', () => {
+    const state = createEmptyState();
+    state.settings.payday = 20;
+    const now = new Date(2026, 11, 30); // Dec 30 -> 21 days remaining until Jan 19
+    const pk = getCurrentPeriodKey(now, 20);
+    state.months[pk] = {
+      plannedIncome: 2100,
+      balanceOffset: 710,
+      liveBalance: true,
+      savingsTarget: 500,
+      fixedBills: [],
+      categoryLimits: {}
+    };
+
+    // Initial: freeToSpendNow = 210, daysRemaining = 21 -> dailyAllowance = 10, safeTodayLeft = +10
+    const before = computeMonthMetrics(state, pk, now);
+    assert.equal(before.daysRemaining, 21);
+    assert.equal(before.dailyAllowance, 10);
+    assert.equal(before.safeTodayLeft, 10);
+
+    // 1. Spend 30 BYN today -> overspent by -20 BYN
+    state.transactions.push({
+      id: 'tx_exp_30',
+      type: 'expense',
+      amount: 30,
+      categoryId: 'shopping',
+      date: '2026-12-30',
+      note: 'Оплата заказа'
+    });
+    const afterSpend = computeMonthMetrics(state, pk, now);
+    assert.equal(afterSpend.currentBalance, 680);
+    assert.equal(afterSpend.safeTodayLeft, -20);
+
+    // 2. Cancel payment -> +30 BYN refund arrives today -> overspend disappears, back to +10 BYN!
+    state.transactions.push({
+      id: 'tx_ref_30',
+      type: 'income',
+      amount: 30,
+      categoryId: 'other_inc',
+      date: '2026-12-30',
+      note: 'Отмена оплаты'
+    });
+    const afterRefund = computeMonthMetrics(state, pk, now);
+    assert.equal(afterRefund.currentBalance, 710);
+    assert.equal(afterRefund.dailyAllowance, 10);
+    assert.equal(afterRefund.safeTodayLeft, 10);
+
+    // 3. Extra +42 BYN beyond today's spend spreads evenly across all 21 remaining days (+2 BYN/day -> +12 BYN)
+    state.transactions.push({
+      id: 'tx_extra_42',
+      type: 'income',
+      amount: 42,
+      categoryId: 'other_inc',
+      date: '2026-12-30',
+      note: 'Перевод'
+    });
+    const afterSurplus = computeMonthMetrics(state, pk, now);
+    assert.equal(afterSurplus.dailyAllowance, 12);
+    assert.equal(afterSurplus.safeTodayLeft, 12);
+  });
+
   it('builds 50/30/20 limits rounded to 10 BYN', () => {
     const res = build503020Limits(3000, 1000, 0.2);
     assert.equal(res.savingsTarget, 600);
